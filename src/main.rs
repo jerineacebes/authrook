@@ -312,7 +312,9 @@ async fn test_database(
     let db = PgPool::connect_with(opts.database(&name)).await?;
     let result = tokio::time::timeout(Duration::from_secs(30), exercise(&db)).await;
     db.close().await;
-    sqlx::query(&format!("drop database {name}"))
+    // A detached backend can outlive pool shutdown. Only target the random
+    // database created above, never the database in TEST_DATABASE_URL.
+    sqlx::query(&format!("drop database {name} with (force)"))
         .execute(&root)
         .await?;
     result?
@@ -321,6 +323,21 @@ async fn test_database(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL with CREATEDB"]
+    async fn teardown_disconnects_a_lingering_test_backend() -> anyhow::Result<()> {
+        use sqlx::Connection;
+
+        let mut backend = None;
+        test_database(async |db| {
+            backend = Some(db.acquire().await?.detach());
+            Ok(())
+        })
+        .await?;
+        assert!(backend.unwrap().ping().await.is_err());
+        Ok(())
+    }
+
     #[test]
     fn account_commands_require_a_uuid_and_explicit_deletion() {
         let parse = |args: &[&str]| parse_command(args.iter().map(|s| s.to_string()));

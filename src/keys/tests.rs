@@ -75,7 +75,7 @@ async fn migrate_resume_and_retire_keys() -> Result<()> {
     let db = PgPool::connect_with(options.database(&name)).await?;
     let result = exercise(&db).await;
     db.close().await;
-    sqlx::query(&format!("drop database {name}"))
+    sqlx::query(&format!("drop database {name} with (force)"))
         .execute(&admin)
         .await?;
     result

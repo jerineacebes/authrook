@@ -14,7 +14,7 @@ async fn legacy_links_are_revoked_without_resetting_confirmed_users() -> Result<
     let db = PgPool::connect_with(options.database(&name)).await?;
     let result = exercise(&db).await;
     db.close().await;
-    sqlx::query(&format!("drop database {name}"))
+    sqlx::query(&format!("drop database {name} with (force)"))
         .execute(&admin)
         .await?;
     result

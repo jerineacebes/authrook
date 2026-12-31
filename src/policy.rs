@@ -77,7 +77,7 @@ mod tests {
         let db = PgPool::connect_with(options.database(&name)).await?;
         let result = tokio::time::timeout(Duration::from_secs(30), exercise(&db)).await;
         db.close().await;
-        sqlx::query(&format!("drop database {name}"))
+        sqlx::query(&format!("drop database {name} with (force)"))
             .execute(&admin)
             .await?;
         result?
