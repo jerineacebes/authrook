@@ -37,7 +37,7 @@ services:
       - ../../tests/production/studio.mjs:/studio.mjs:ro
       - ../../tests/production/client.mjs:/client.mjs:ro
       - ../../deploy/production/check-pages.mjs:/check-pages.mjs:ro
-      - ../../tests/totp.mjs:/totp.mjs:ro
+      - ../../packages/cli/totp.js:/totp.mjs:ro
   second:
     <<: *client
   third:

@@ -29,6 +29,7 @@ services:
     volumes:
       - ./studio.conf:/etc/nginx/nginx.conf:ro
       - ./tls:/tls:ro
+      - ./onboarding:/onboarding:ro
   operator:
     image: ${FERRULATCH_IMAGE:?Missing image}
     profiles: [operator]

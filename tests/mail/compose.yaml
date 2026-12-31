@@ -43,7 +43,7 @@ services:
     command: [node, /fixture.mjs]
     volumes:
       - ./fixture.mjs:/fixture.mjs:ro
-      - ../totp.mjs:/totp.mjs:ro
+      - ../../packages/cli/totp.js:/totp.mjs:ro
 networks:
   default:
     internal: true

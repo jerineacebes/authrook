@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { request } from 'node:https';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { installPages } from './local.js';
 import { asset, path, read, root, write } from './project.js';
 
 function docker(args,{input,show=false,optional=false}={}) {
   const env={...process.env};
   for(const key of Object.keys(env)) {
-    if(/^(COMPOSE_|FERRULATCH_|STUDIO_|AUTH_PORT$|MAIL_PORT$|DB_PASSWORD$|PUBLIC_ORIGIN$)/i.test(key)) delete env[key];
+    if(/^(COMPOSE_|FERRULATCH_|STUDIO_|DEMO_PORT$|AUTH_PORT$|MAIL_PORT$|DB_PASSWORD$|PUBLIC_ORIGIN$)/i.test(key)) delete env[key];
   }
   const r=spawnSync('docker',args,{cwd:root,env,encoding:'utf8',input,
     shell:false,stdio:show?'inherit':'pipe'});
@@ -40,6 +41,7 @@ export function ensureImage(image) {
 export function stack(c,envFile='.env',template='compose.yaml') {
   const enabled=c.STUDIO_ENABLED==='yes';
   const args=['compose','-p',c.COMPOSE_PROJECT_NAME,'--env-file',path(envFile),'-f',path(template)];
+  if(c.DEMO_PORT) args.push('-f',path('demo.yaml'));
   if(enabled) args.push('-f',path('studio.yaml'));
   const run=(commands,options)=>docker([...args,...commands],options);
   const sql=input=>run(['exec','-T','db','psql','-XqAt','-v','ON_ERROR_STOP=1','-U','ferrulatch','-d','ferrulatch'],{input});
@@ -64,7 +66,15 @@ export function stack(c,envFile='.env',template='compose.yaml') {
     sql("\\set password '"+c.STUDIO_DB_PASSWORD+"'\n"+asset('studio.sql'));
     run(['up','-d','--wait','--no-deps','admin-api','studio']);
     await waitFor('Studio',()=>probeStudio(c.STUDIO_PORT));
-    console.log('Studio ready at https://studio.localhost:'+c.STUDIO_PORT);
+    const url='https://studio.localhost:'+c.STUDIO_PORT;
+    console.log('Studio ready at '+url);
+    if(c.STUDIO_TLS==='self-signed') console.log('Self-signed TLS. Trust .ferrulatch/tls/cert.pem for this project before opening Studio.');
+    if(sql('select phc is null from studio.owner')==='t') {
+      console.log('Set up the owner at '+url+'/setup');
+      if(process.stdout.isTTY && sql('select not exists(select from studio.tickets where expires>now()) and not exists(select from studio.pending where expires>now())')==='t')
+        console.log('Private setup ticket (10 minutes) '+operator('bootstrap'));
+      else console.log('Run ferrulatch studio bootstrap in a private terminal for a new ticket.');
+    }
   }
   async function start({migrations=true}={}) {
     check();
@@ -81,12 +91,21 @@ export function stack(c,envFile='.env',template='compose.yaml') {
     await waitFor('Mail worker',async()=>Boolean(run(['ps','--status','running','-q','worker'])) &&
       sql("select observed>now()-interval '90 seconds' from auth.observations where source='worker'")==='t');
     console.log('Core ready on port '+c.AUTH_PORT+'. Mailpit on port '+c.MAIL_PORT+'.');
+    if(c.DEMO_PORT) {
+      run(['up','-d','--wait','--no-deps','demo']);
+      await waitFor('Demo',async()=>{
+        const r=await fetch(c.PUBLIC_ORIGIN+'/api/auth/policy',{redirect:'error',signal:AbortSignal.timeout(1500)});
+        return r.ok && typeof (await r.json()).data?.registrationOpen==='boolean';
+      });
+      console.log('Demo ready at '+c.PUBLIC_ORIGIN+' · Mailpit at http://127.0.0.1:'+c.MAIL_PORT);
+    }
     if(enabled) await startStudio();
   }
   return {run,check,stop,db,schema,deployedImage,migrate,start,disable,operator,removeStudio};
 }
 
 export function installStudio() {
+  installPages('onboarding',['setup.html','setup.js','style.css']);
   write('studio.conf',asset('studio.conf'),0o644);
   // Linux bind mounts retain owner permissions. Run the unprivileged
   // gateway as the local file owner when the host supplies a non-root UID.

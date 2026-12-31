@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Set up the owner · FerruLatch Studio</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/setup.js"></script>
+</head>
+<body class="owner">
+<header><div><i aria-hidden="true"></i>FerruLatch <span>/</span> <span>Studio</span></div><nav><a href="/">Sign in →</a></nav></header>
+<main><section aria-live="polite">
+  <form>
+    <h1>Set up the owner</h1>
+    <p>Paste the 10-minute ticket from your private terminal. To issue a new one, run <strong>npx ferrulatch studio bootstrap</strong>.</p>
+    <label for="ticket">Setup ticket</label>
+    <input id="ticket" type="password" autocomplete="off" required minlength="43" maxlength="43">
+    <button>Continue</button>
+  </form>
+  <p role="alert"></p>
+</section></main>
+<footer>Local development</footer>
+</body>
+</html>

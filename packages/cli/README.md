@@ -2,6 +2,21 @@
 
 Use one project per trusted local development directory. Run with Node 22.13+ or 24+, Docker and Compose v2 with `--wait`. Use synthetic accounts. For staging with external PostgreSQL and SMTP use the matching [production bundle](https://github.com/jerineacebes/ferrulatch/releases).
 
+## One-command local setup
+
+Run `npm run dev` in the FerruLatch source checkout to build and launch the complete example. From another directory with the matching CLI archive installed and a matching locally built image, choose one of the following commands.
+
+~~~sh
+npx ferrulatch start --studio --image ferrulatch:local
+npx ferrulatch start --studio --demo --samples --image ferrulatch:local
+~~~
+
+Either command can initialize a new project. Pick the demo option on the first run if you want to test the example application. Once initialized, `npx ferrulatch start` reuses the project's settings. The current published alpha predates this feature. The CLI accepts `--port`, `--mail-port`, `--studio-port`, `--demo-port` and `--subnet` on first launch. Defaults are 8080, 8025, 9443 and 3000. The source launcher searches for available ports when defaults are busy. Use `npm run dev -- --demo-port 3500` to choose one explicitly. The demo requires its own `http://localhost:<demo-port>` origin and default email paths. Use a fresh directory for an existing project with different settings.
+
+**Demo.** The example uses the packaged browser SDK for signup, email verification, MFA, login, sign-out and password reset. It serves only static app assets and forwards `/api/auth/` to Core. Use the printed localhost URL and the linked Mailpit inbox. The Studio link appears only while enabled. Opening a verification or reset page removes the token from the address bar. Submit the form to redeem it. Do not share a cookie host with untrusted applications.
+
+**Samples.** With the demo running, `npx ferrulatch samples` creates any initial samples and prints the credentials and current single-use codes. Use a private terminal. Rerun for a new code after 30 seconds. `--samples` requests initial seeding without printing credentials. Both users enroll via local email and TOTP. Enrollment requires open registration. Credentials and TOTP keys for these disposable identities live in `.ferrulatch/samples.json` outside the served files. Restarting does not restore a deleted user or undo a password or MFA change. The original sample credentials may then stop working. Use a new directory for an entirely fresh project.
+
 ## Install Core
 
 Install the CLI archive from the same release as the image and SDKs. From a source checkout, build `docker build -t ferrulatch:local .` and run `npm run packaging`. In your application install the resulting `dist/ferrulatch-<version>.tgz` as a development dependency. Add `--image ferrulatch:local` to the init and upgrade commands for that local build.
@@ -20,7 +35,9 @@ Route `/api/auth/*` from your application origin to `http://127.0.0.1:8080`. Hos
 
 ## Optional Studio
 
-Supply a trusted certificate and private key for studio.localhost. Keep the key outside source control.
+Use a dedicated `studio.localhost` host resolving to loopback. `start --studio` and `studio enable` reuse existing certificates. If none exist, the CLI uses an existing mkcert authority or generates a 30-day self-signed certificate in an isolated Docker container. Automatic certificates renew on start within one day of expiry. The CLI does not install a CA or alter system trust. Confirm trust before entering credentials. With the self-signed fallback, explicitly trust the project certificate `.ferrulatch/tls/cert.pem` in your dedicated test client or supply your own trusted pair as below. Never share a private key. Custom certificates need that exact DNS subject alternative name and an unencrypted matching PEM key.
+
+For interactive onboarding open the printed `/setup` URL. A private interactive terminal can issue the initial ticket automatically when no owner or pending setup exists. Otherwise run `npx ferrulatch studio bootstrap`. Each new ticket supersedes any previous ticket and pending enrollment. Enter it within ten minutes. Add the displayed key to a TOTP authenticator and finish within five minutes. Keep the eight recovery codes offline and wait for a fresh code before signing in. The setup page is available only on the local Studio gateway. The following manual certificate and API workflow remains available.
 
 ~~~sh
 npx ferrulatch studio enable --port 9443 --cert /private/studio.pem --key /private/studio-key.pem

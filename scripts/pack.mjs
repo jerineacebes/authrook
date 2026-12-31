@@ -16,6 +16,11 @@ for (const dir of ['cli', 'client', 'server']) {
   const licenses = ['LICENSE-APACHE', 'LICENSE-MIT'];
   const copies = [];
   try {
+    if(dir==='cli') {
+      const sdk=resolve(cwd,'local/sdk.mjs');
+      copyFileSync('packages/client/index.js',sdk,1);
+      copies.push(sdk);
+    }
     for (const file of licenses) {
       const dest = resolve(cwd, file);
       copyFileSync(file, dest, 1);

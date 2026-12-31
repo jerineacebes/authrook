@@ -5,7 +5,11 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node --test tests/packages.test.mjs tests/studio.test.mjs",
+    "dev": "node scripts/dev.mjs",
+    "studio:bootstrap": "node packages/cli/bin.js studio bootstrap",
+    "samples": "node packages/cli/bin.js samples",
+    "stop": "node packages/cli/bin.js stop",
+    "test": "node --test tests/packages.test.mjs tests/studio.test.mjs tests/local.test.mjs",
     "packaging": "node scripts/pack.mjs"
   },
   "devDependencies": {

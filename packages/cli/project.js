@@ -44,6 +44,11 @@ export function update(settings,fields) {
 export function validate(c) {
   const ports=[c.AUTH_PORT,c.MAIL_PORT];
   if(c.STUDIO_PORT) ports.push(c.STUDIO_PORT);
+  if(c.DEMO_PORT!==undefined) {
+    ports.push(c.DEMO_PORT);
+    if(c.PUBLIC_ORIGIN!=='http://localhost:'+c.DEMO_PORT || c.FERRULATCH_VERIFY_PATH!=='/verify-email' ||
+        c.FERRULATCH_RESET_PATH!=='/reset-password') throw Error('Demo origin or email paths changed.');
+  }
   if(new Set(ports).size!==ports.length || !ports.every(v=>/^[1-9]\d{3,4}$/.test(v) && +v>=1024 && +v<=65535))
     throw Error('Choose distinct ports from 1024 to 65535.');
   const origin=c.PUBLIC_ORIGIN;
@@ -107,14 +112,15 @@ export function initialize(flags) {
     FERRULATCH_RESET_PATH:flags['reset-path']??'/reset-password',
     FERRULATCH_IMAGE:flags.image??image,
   }).trimStart();
-  validate(config(settings));
+  const candidate=config(settings);
+  validate({...candidate,STUDIO_PORT:flags['studio-port'],DEMO_PORT:flags['demo-port']});
   mkdirSync(root,{mode:0o700});
   write('.gitignore','*\n');
   write('.env',settings);
   let yaml=asset('compose.yaml');
   if(subnet) yaml+='\nnetworks:\n  default:\n    ipam:\n      config:\n        - subnet: '+subnet+'\n';
   write('compose.yaml',yaml);
-  console.log('Created .ferrulatch. Keep its .env private. Run ferrulatch start.');
+  console.log('Created .ferrulatch. Keep its .env private.'+(flags['demo-port'] || flags['studio-port']?'':' Run ferrulatch start.'));
 }
 
 export function configureStudio(settings,flags) {

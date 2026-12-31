@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { totp } from './totp.mjs';
 
@@ -76,6 +77,101 @@ function admin(name,body,cookie='',expected=200) {
     req.end(JSON.stringify(body));
   });
 }
+async function demoFlow(demo) {
+  const {createClient}=await import(pathToFileURL(join(cwd,'package/local/sdk.mjs')));
+  let cookie='';
+  const client=createClient({fetch:async(path,options)=>{
+    const response=await fetch(demo+path,{...options,headers:{...options.headers,origin:demo,cookie}});
+    cookie=response.headers.get('set-cookie')?.split(';')[0]??cookie;
+    return response;
+  }});
+  const email='demo-'+randomUUID()+'@example.test';
+  await client.signUp({email});
+  const {enrollment}=await client.verify({token:await link(email,'/verify-email',demo),password:randomUUID()});
+  const {codes}=await client.confirmEnrollment({grant:enrollment.grant,code:totp(enrollment.secret)});
+  assert.equal((await client.getUser()).email,email);
+  await client.requestPasswordReset({email});
+  const password=randomUUID();
+  const result=await client.resetPassword({token:await link(email,'/reset-password',demo),password});
+  assert.equal(result.enrollment,null);
+  assert.equal(await client.getUser(),null);
+  assert.equal((await client.signIn({email,password})).mfa,true);
+  assert.ok((await client.signIn({email,password,code:codes[0]})).signedIn);
+  await client.signOut();
+  assert.equal(await client.getUser(),null);
+  console.log('PASS packaged demo SDK signup, Mailpit, verification, enrollment, reset, revocation and logout');
+}
+async function local() {
+  const demoPort=port+3;
+  const demo='http://localhost:'+demoPort;
+  const args=['start','--studio','--demo','--samples','--subnet',subnet,'--image',image,
+    '--port',String(port),'--mail-port',String(mailPort),'--studio-port',String(studioPort),'--demo-port',String(demoPort)];
+  const logs=await cli(...args);
+  assert.doesNotMatch(logs,/[\w-]{43}/);
+  assert.equal(settings().STUDIO_TLS,'self-signed');
+  assert.equal(settings().PUBLIC_ORIGIN,demo);
+  const cert=read('.ferrulatch/tls/cert.pem');
+  writeFileSync(join(cwd,'cert.pem'),cert);
+  const state=read('.ferrulatch/samples.json');
+  const users=Object.entries(JSON.parse(state).users);
+  assert.equal(users.length,2);
+  assert.equal(sql('select count(*) from auth.factors where confirmed'),'2');
+  const [email,user]=users[0];
+  assert.ok(user.done && user.secret && user.password);
+  for(const path of ['/','/verify-email','/reset-password','/sdk.mjs','/app.mjs','/style.css']) {
+    const response=await fetch(demo+path);
+    assert.equal(response.status,200,path);
+    assert.match(response.headers.get('content-security-policy'),/frame-ancestors 'none'/);
+    const body=await response.text();
+    assert.ok(!body.includes(user.password) && !body.includes(user.secret));
+    if(path==='/sdk.mjs') assert.equal(body,readFileSync('packages/client/index.js','utf8'));
+    if(path==='/') assert.ok(body.includes('studio.localhost:'+studioPort));
+    if(path==='/verify-email') assert.match(response.headers.get('content-type'),/text\/html/);
+  }
+  for(const path of ['/setup','/api/admin/me','/samples.json','/.env','/tls/key.pem'])
+    assert.equal((await fetch(demo+path)).status,404);
+  assert.equal((await fetch('http://127.0.0.1:'+demoPort)).status,421);
+  for(const path of ['/setup','/setup.js','/style.css']) {
+    await new Promise((resolve,reject)=>{
+      const req=request({hostname:'127.0.0.1',port:studioPort,servername:'studio.localhost',ca:cert,path,
+        headers:{host:'studio.localhost:'+studioPort}},res=>{
+        res.resume();
+        if(res.statusCode!==200 || !/no-store/.test(res.headers['cache-control'])) return reject(Error('Setup asset '+path));
+        resolve();
+      });
+      req.on('error',reject);
+      req.end();
+    });
+  }
+  const ticket=await cli('studio','bootstrap');
+  const setup=(await admin('setup',{ticket})).data;
+  await admin('setup',{ticket},'',401);
+  const owner=randomUUID();
+  if(Date.now()%30000>26000) await sleep(4200);
+  const codes=(await admin('confirm',{grant:setup.grant,code:totp(setup.secret,-1),password:owner})).data.codes;
+  assert.equal(codes.length,8);
+  const session=await admin('login',{password:owner,code:totp(setup.secret)});
+  const samples=await cli('samples');
+  const code=samples.split('\n').find(line=>line.startsWith(email+' ')).trim().split(/\s+/).at(-1);
+  const login=await fetch(demo+'/api/auth/login',{method:'POST',headers:{origin:demo,'content-type':'application/json'},
+    body:JSON.stringify({email,password:user.password,code})});
+  assert.equal(login.status,200);
+  const cookie=login.headers.get('set-cookie').split(';')[0];
+  assert.equal((await (await fetch(demo+'/api/auth/me',{headers:{cookie}})).json()).data.email,email);
+  await cli('stop');
+  await cli(...args);
+  assert.equal(read('.ferrulatch/tls/cert.pem'),cert);
+  assert.equal(read('.ferrulatch/samples.json'),state);
+  assert.equal(sql('select count(*) from auth.users'),'2');
+  assert.equal((await admin('me',undefined,session.cookie)).data.role,'owner');
+  await assert.rejects(cli('studio','bootstrap'));
+  await cli('studio','disable');
+  assert.ok(!(await (await fetch(demo)).text()).includes('studio.localhost:'));
+  assert.equal((await fetch(demo+'/api/auth/policy')).status,200);
+  await demoFlow(demo);
+  console.log('PASS one-command demo, fallback certificate, private onboarding, sample MFA, isolation, restart and disable');
+}
+
 async function fresh() {
   await cli('init','--subnet',subnet,'--port',String(port),'--mail-port',String(mailPort),'--image',image,...pages);
   const original=settings();
@@ -200,10 +296,14 @@ function cleanup() {
 try {
   execFileSync('tar',['-xzf',resolve('dist/ferrulatch-'+version+'.tgz'),'-C',cwd]);
   docker(['build','--network','none','-t',tag,'-'], 'FROM '+image+'\nLABEL io.ferrulatch.fixture="compatible"\n');
-  await fresh();
+  await local();
   cleanup();
-  await legacy();
-  cleanup();
+  if(!process.argv.includes('--local-only')) {
+    await fresh();
+    cleanup();
+    await legacy();
+    cleanup();
+  }
 } finally {
   server.close();
   cleanup();
