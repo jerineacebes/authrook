@@ -68,20 +68,22 @@ test('third-party workflow steps and active Docker bases are immutable',()=>{
     'tests/mail/compose.yaml','tests/production/compose.yaml','.github/workflows/ci.yml']) {
     const source=readFileSync(file,'utf8');
     for(const [,ref] of source.matchAll(/^\s*(?:image:|FROM)\s+(\S+)/gm))
-      if(!ref.startsWith('${') && !['scratch','ferrulatch:local'].includes(ref)) assert.match(ref,/@sha256:[\da-f]{64}$/);
+      if(!ref.startsWith('${') && !['scratch','authrook:local'].includes(ref)) assert.match(ref,/@sha256:[\da-f]{64}$/);
   }
 });
 
 test('a transferred image must preserve the tested layers, execution settings and revision',()=>{
   const record={layers:['layer'],schema:12,commit:'tested',dirty:false,qualification:fixture(true),security};
   const actual={Os:'linux',Architecture:'amd64',RootFS:{Layers:['layer']},Config:{
-    User:'65532:65532',Labels:{'io.ferrulatch.schema':'12','io.ferrulatch.cli':'1'},
-    Env:['PATH=/usr/local/bin'],Entrypoint:['ferrulatch'],Cmd:['serve']
+    User:'65532:65532',Labels:{'io.authrook.schema':'12','io.authrook.cli':'1',
+      'org.opencontainers.image.source':'https://github.com/jerineacebes/authrook'},
+    Env:['PATH=/usr/local/bin'],Entrypoint:['authrook'],Cmd:['serve']
   }};
   verifyImage(actual,record,'tested');
   for(const edit of [
     a=>a.RootFS.Layers.push('unreviewed'),a=>a.Config.User='root',a=>a.Config.Env.push('UNEXPECTED=1'),
-    a=>a.Config.Cmd=['worker'],a=>a.Config.Labels['io.ferrulatch.schema']='11',a=>a.Architecture='arm64'
+    a=>a.Config.Entrypoint=['unexpected'],a=>a.Config.Labels['org.opencontainers.image.source']='unexpected',
+    a=>a.Config.Cmd=['worker'],a=>a.Config.Labels['io.authrook.schema']='11',a=>a.Architecture='arm64'
   ]) {
     const modified=structuredClone(actual);
     edit(modified);

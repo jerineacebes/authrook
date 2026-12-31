@@ -68,6 +68,11 @@ test('private sign-in, loading, dashboard controls, session isolation and logout
   assert.match(ui.text(),/Checking session/);
   await ui.start;
   assert.deepEqual(ui.calls,['me']);
+  for(const tone of ['light','dark']) {
+    const logo=ui.$('.brand .'+tone+'-logo');
+    assert.equal(logo.alt,'AuthRook');
+    assert.equal(logo.getAttribute('src'),'/authrook-'+(tone==='light'?'black':'white')+'.svg');
+  }
   assert.ok(ui.$('#password') && ui.$('#code'));
   await ui.click('[data-action=show]');
   assert.equal(ui.$('#password').type,'text');

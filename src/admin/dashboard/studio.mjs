@@ -23,7 +23,7 @@ async function request(fetch, signal, path, body) {
 
 export function mount(win, fetch) {
   const doc = win.document, root = doc.getElementById('studio');
-  const channel = win.BroadcastChannel && new win.BroadcastChannel('ferrulatch.studio');
+  const channel = win.BroadcastChannel && new win.BroadcastChannel('authrook.studio');
   const currentRoute = () => {
     const key = win.location.hash.slice(1);
     return Object.hasOwn(routes,key) ? key : 'overview';

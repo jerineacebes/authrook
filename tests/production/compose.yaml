@@ -16,8 +16,8 @@ services:
     environment:
       POSTGRES_PASSWORD: ephemeral-admin
     volumes:
-      - ${FERRULATCH_SECRET_DIR}/db.crt:/test/server.crt:ro
-      - ${FERRULATCH_SECRET_DIR}/db.key:/test/server.key:ro
+      - ${AUTHROOK_SECRET_DIR}/db.crt:/test/server.crt:ro
+      - ${AUTHROOK_SECRET_DIR}/db.key:/test/server.key:ro
     entrypoint:
       - sh
       - -ec
@@ -36,12 +36,11 @@ services:
     image: node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
     command: ["sleep", "infinity"]
     volumes:
-      - ${FERRULATCH_SECRET_DIR}/db_ca:/ca.crt:ro
+      - ${AUTHROOK_SECRET_DIR}/db_ca:/ca.crt:ro
       - ../../tests/production/studio.mjs:/studio.mjs:ro
       - ../../tests/production/client.mjs:/client.mjs:ro
       - ../../deploy/production/check-pages.mjs:/check-pages.mjs:ro
       - ../../packages/cli/totp.js:/totp.mjs:ro
-      - ../../packages/cli/identity.js:/packages/cli/identity.js:ro
   second:
     <<: *client
   third:

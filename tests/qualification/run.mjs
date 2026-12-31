@@ -10,11 +10,11 @@ import { phases, meetsTargets } from './metrics.mjs';
 const full=process.argv[2]==='--full';
 if(process.argv.length!==(full?3:2)) throw Error('Expected no arguments or --full');
 const schedule=phases(full,Number(process.env.QUALIFY_RPS??(full?0:10)));
-const project='flqual'+randomBytes(6).toString('hex');
+const project='arqual'+randomBytes(6).toString('hex');
 const random=()=>randomBytes(32).toString('base64url');
 const env={...process.env,KEY_DB:random(),KEY_USER:random(),KEY_MAIL:random(),KEY_ADMIN:random(),
   DB_HOST:'db',DB_NAME:'postgres',TEST_SUBNET:'10.241.'+randomInt(1,255)+'.0/24',
-  TEST_IMAGE:process.env.TEST_IMAGE||'ferrulatch:local'};
+  TEST_IMAGE:process.env.TEST_IMAGE||'authrook:local'};
 const compose=['compose','-p',project,'-f','tests/qualification/compose.yaml'];
 function docker(args,input,optional=false) {
   const r=spawnSync('docker',args,{env,input,encoding:'utf8',timeout:120000});
@@ -59,7 +59,7 @@ async function drill(name,fn) {
 async function provision() {
   up('db','client');
   query(read('bootstrap'));
-  for(const role of ['runtime','worker','admin']) query("alter role ferrulatch_"+role+" password '"+env.KEY_DB+"'");
+  for(const role of ['runtime','worker','admin']) query("alter role authrook_"+role+" password '"+env.KEY_DB+"'");
   run('run','--rm','--no-deps','migrate');
   query(read('grants'));
   query(`insert into auth.links(digest,email,purpose)
@@ -82,9 +82,9 @@ async function failures() {
   });
   await drill('connectionExhaustion',async()=>{
     // Deny new runtime slots only in this throwaway cluster.
-    query("alter role ferrulatch_runtime connection limit 0; select pg_terminate_backend(pid) from pg_stat_activity where usename='ferrulatch_runtime'");
+    query("alter role authrook_runtime connection limit 0; select pg_terminate_backend(pid) from pg_stat_activity where usename='authrook_runtime'");
     try { client('outage'); }
-    finally { query('alter role ferrulatch_runtime connection limit -1'); }
+    finally { query('alter role authrook_runtime connection limit -1'); }
     await ready();
     client('healthy');
   });
@@ -131,7 +131,7 @@ async function restore() {
   run('stop','core','peer','admin');
   const start=Date.now();
   query('create database recovered');
-  query('revoke all on database recovered from public; grant connect on database recovered to ferrulatch_runtime,ferrulatch_admin');
+  query('revoke all on database recovered from public; grant connect on database recovered to authrook_runtime,authrook_admin');
   env.DB_NAME='recovered';
   run('exec','-T','standby','pg_restore','--exit-on-error','-U','postgres','-d','recovered','/tmp/isolated.dump');
   // No services pointed at this copy until the invalidation transaction commits.

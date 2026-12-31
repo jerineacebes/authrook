@@ -1,13 +1,13 @@
-# Rotate FerruLatch authenticator keys
+# Rotate AuthRook authenticator keys
 
 This procedure changes the encryption protecting stored TOTP seeds. Users keep their existing authenticator, recovery codes and sessions. Start with a staging restore and synthetic accounts. For suspected compromise, use the incident procedure below.
 
 ## Prepare the deployment
 
 1. Back up the database and separately escrow the existing key with the backup identifier. Test restoring both. Keep an inventory of which key IDs each retained backup needs. Use a secret manager with separate permissions for MFA, database and SMTP credentials.
-2. On an installation that already has the previous production roles, run [rotation-role.sql](rotation-role.sql) once as administrator in the dedicated database. New installations get the role from [bootstrap.sql](bootstrap.sql). Set an independent login password with `\password ferrulatch_rotator`. Provide the corresponding verified PostgreSQL URL in `rotation_url`. The rotation container receives that file, the database CA and the MFA keyring. It has no SMTP or application login secrets.
-3. Keep the original key in place. Run the [migration and grant steps](README.md#deploy-and-verify) before starting new binaries. Schedule the index build for an appropriate maintenance window on large tables. Migration 0002 labels every previous factor as version 1 and preserves its ciphertext. The initial writer is version 1. The original raw `FERRULATCH_KEY` or `FERRULATCH_KEY_FILE` continues to work.
-4. Replace **all** legacy binaries before activating another version. Confirm readiness and successful TOTP login on each replica. During initial registration the service verifies an existing legacy sample, if present, before storing an encrypted check record. Use the full verification command below to check every row.
+2. Use the rotation role created by [bootstrap.sql](bootstrap.sql). Set an independent login password with `\password authrook_rotator`. Provide the corresponding verified PostgreSQL URL in `rotation_url`. The rotation container receives that file, the database CA and the MFA keyring. It has no SMTP or application login secrets.
+3. Run the [migration and grant steps](README.md#deploy-and-verify). The initial writer is version 1. A single key in `AUTHROOK_KEY` or `AUTHROOK_KEY_FILE` selects that version. All versions bind encrypted factors to the user ID and key version.
+4. Confirm readiness and TOTP login on every replica. Use the verification command below to check every row.
 
 ## Stage readers, then switch writers
 
@@ -47,5 +47,5 @@ Run `verify-keys` again. It reads a consistent snapshot in pages and reports che
 ## Rollback and recovery
 
 - **Routine rollback.** Stop jobs, restore the combined keyring to every reader and verify readiness. Activate the previous version by ID and repeat the batches and verification in reverse. Stay on a version-aware binary and preserve the expanded schema. A single-key binary cannot read mixed ciphertext.
-- **Backup restore.** Restore in isolation with outgoing mail and application traffic blocked. Supply the key versions matching that backup, including its active writer. Run the migrations and grants if needed. For a legacy backup, initialize a private reader with the original key first. Run `key-status` and `verify-keys`. Follow the [recovery plan](../../PRODUCTION_READINESS.md) to reconcile revoked credentials and account changes before admitting traffic.
+- **Backup restore.** Restore in isolation with outgoing mail and application traffic blocked. Supply the key versions matching that backup, including its active writer. Run the migrations and grants if needed. Run `key-status` and `verify-keys`. Follow the [recovery plan](../../PRODUCTION_READINESS.md) to reconcile revoked credentials and account changes before admitting traffic.
 - **Suspected key or seed disclosure.** Restrict affected access, preserve evidence, revoke sessions, invalidate recovery material and arrange verified re-enrollment. Re-encrypting a copied seed cannot revoke a copy. Do not switch back to a compromised key. Do not bypass MFA through an email-only reset.

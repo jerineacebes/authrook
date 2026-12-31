@@ -9,23 +9,22 @@ x-private: &private
 services:
   admin-api:
     <<: *private
-    image: ${FERRULATCH_IMAGE:?Set a tested image digest}
+    image: ${AUTHROOK_IMAGE:?Set a tested image digest}
     command: [admin-serve]
     user: "65532:65532"
     restart: unless-stopped
     networks: [studio_backend]
     environment:
-      FERRULATCH_ENV: production
+      AUTHROOK_ENV: production
       DATABASE_URL_FILE: /run/secrets/admin_url
       DATABASE_CA_FILE: /run/secrets/db_ca
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set the application origin}
-      FERRULATCH_COOKIE_PROFILE: ${FERRULATCH_COOKIE_PROFILE-ferrulatch}
-      FERRULATCH_VERIFY_PATH: ${FERRULATCH_VERIFY_PATH:?Set the verification path}
-      FERRULATCH_RESET_PATH: ${FERRULATCH_RESET_PATH:?Set the reset path}
-      FERRULATCH_VERIFY_ALTERNATES: ${FERRULATCH_VERIFY_ALTERNATES:-}
-      FERRULATCH_RESET_ALTERNATES: ${FERRULATCH_RESET_ALTERNATES:-}
+      AUTHROOK_VERIFY_PATH: ${AUTHROOK_VERIFY_PATH:?Set the verification path}
+      AUTHROOK_RESET_PATH: ${AUTHROOK_RESET_PATH:?Set the reset path}
+      AUTHROOK_VERIFY_ALTERNATES: ${AUTHROOK_VERIFY_ALTERNATES:-}
+      AUTHROOK_RESET_ALTERNATES: ${AUTHROOK_RESET_ALTERNATES:-}
       ADMIN_ORIGIN: ${ADMIN_ORIGIN:?Set the distinct HTTPS Studio origin}
-      FERRULATCH_ADMIN_KEY_FILE: /run/secrets/admin_key
+      AUTHROOK_ADMIN_KEY_FILE: /run/secrets/admin_key
     secrets: [admin_url, db_ca, admin_key]
 
   studio:
@@ -48,10 +47,10 @@ networks:
     internal: true
 secrets:
   admin_url:
-    file: ${FERRULATCH_SECRET_DIR}/admin_url
+    file: ${AUTHROOK_SECRET_DIR}/admin_url
   admin_key:
-    file: ${FERRULATCH_SECRET_DIR}/admin_key
+    file: ${AUTHROOK_SECRET_DIR}/admin_key
   admin_chain:
-    file: ${FERRULATCH_SECRET_DIR}/admin_chain
+    file: ${AUTHROOK_SECRET_DIR}/admin_chain
   admin_tls_key:
-    file: ${FERRULATCH_SECRET_DIR}/admin_tls_key
+    file: ${AUTHROOK_SECRET_DIR}/admin_tls_key

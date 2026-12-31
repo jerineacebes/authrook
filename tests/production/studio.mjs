@@ -8,7 +8,7 @@ import {totp} from './totp.mjs';
 const studio='https://studio:8443', app='https://proxy:8443';
 const ca=readFileSync('/ca.crt'), mode=process.argv[2];
 const password='synthetic studio initial passphrase', updated='synthetic studio replacement passphrase';
-const prefix='__Host-ferrulatch-admin=';
+const prefix='__Host-authrook-admin=';
 const file='/tmp/owner.json';
 const state=()=>JSON.parse(readFileSync(file));
 const save=data=>writeFileSync(file,JSON.stringify(data),{mode:0o600});
@@ -56,7 +56,7 @@ if(mode==='expired'){
   assert.equal(page.headers['cache-control'],'no-store');
   assert.ok(page.text.includes('/studio.mjs') && !page.text.includes('proxy:8443'));
   for(const [path,mime] of [['studio.css','text/css'],['studio.mjs','text/javascript'],
-      ['monitoring.mjs','text/javascript'],['settings.mjs','text/javascript'],['accounts.mjs','text/javascript'],['views.mjs','text/javascript'],['geist.woff2','font/woff2'],['mark.svg','image/svg+xml']]) {
+      ['monitoring.mjs','text/javascript'],['settings.mjs','text/javascript'],['accounts.mjs','text/javascript'],['views.mjs','text/javascript'],['geist.woff2','font/woff2'],...['favicon','authrook-black','authrook-white','authrook-r-black','authrook-r-white'].map(name=>[name+'.svg','image/svg+xml'])]) {
     const asset=await call('/'+path);
     assert.equal(asset.status,200,path);
     assert.equal(asset.headers['content-type'],mime);
@@ -98,7 +98,7 @@ if(mode==='expired'){
   assert.equal(owner.project,app);
   assert.ok(owner.expiresIn>590 && owner.expiresIn<=600);
   assert.equal(owner.recent,true);
-  assert.equal((await call('/api/auth/me',undefined,'__Host-ferrulatch='+cookie.split('=')[1],app,app)).status,401);
+  assert.equal((await call('/api/auth/me',undefined,'__Host-authrook='+cookie.split('=')[1],app,app)).status,401);
   await api('me',undefined,cookie+'; '+cookie,401);
   save({secret,cookie,codes:confirmed.data.codes});
   console.log('PASS one-use operator setup, MFA replay protection and cross-cookie denial');

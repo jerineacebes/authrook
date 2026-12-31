@@ -2,10 +2,10 @@
 
 ## Roll out the worker
 
-1. Back up the database and secrets separately and rehearse the upgrade in isolation. For the previous production profile, review the reserved role and its memberships, then run [worker-role.sql](worker-role.sql) once as administrator in the dedicated database. Set a fresh password with `\password ferrulatch_worker`. Fresh installations use [bootstrap.sql](bootstrap.sql) instead.
+1. Create the separate worker login through [bootstrap.sql](bootstrap.sql) and set an independent password for it.
 2. Provision `worker_url` for that login and `mail_key` with 32 independently generated random bytes encoded as unpadded base64url. Never reuse an MFA key. Give both API and worker the same mail keys and exact `PUBLIC_ORIGIN`. The origin is authenticated as part of the job. A mismatch invalidates jobs. Keep SMTP submission credentials on the worker alone. Restrict outbound mail to the approved relay.
-3. Follow the [headless cutover and deployment commands](README.md#headless-cutover) through migration 0012. See [operational monitoring](MANAGEMENT.md) for queue alerts and Studio reset requests. Only the legacy headless cutover invalidates pre-0005 links. Migration 0011 preserves existing jobs. New jobs encrypt the saved template and application path alongside the address and token. The worker authenticates the origin and keeps the original destination on retries. For later path changes, keep the previous page working until outstanding links expire (up to 15 minutes from issuance).
-4. Verify both signup and password reset with a controlled mailbox. Check sender authorization, STARTTLS, SPF, DKIM, DMARC, inbox placement and provider bounce handling in staging. SMTP acceptance only confirms relay handoff. FerruLatch has no bounce consumer.
+3. Follow the [deployment commands](README.md#deploy-and-verify) through migration 0012. Jobs encrypt the saved template and application path alongside the address and token. The worker authenticates the origin and keeps the original destination on retries. For later path changes, keep the previous page working until outstanding links expire (up to 15 minutes from issuance).
+4. Verify both signup and password reset with a controlled mailbox. Check sender authorization, STARTTLS, SPF, DKIM, DMARC, inbox placement and provider bounce handling in staging. SMTP acceptance only confirms relay handoff. AuthRook has no bounce consumer.
 
 ## Security notifications
 
@@ -50,11 +50,11 @@ Use one line of comma-separated unpadded keys without spaces. The API encrypts w
 
 ## Templates and test delivery
 
-For the 0011 upgrade, drain old producers and workers before migration and reapply [grants](grants.sql). Start the upgraded workers before Core resumes issuance. The new worker accepts old three-field encrypted payloads and the new template snapshots. Older workers cannot read new jobs. Keep compatible workers for any rollback. Update the private gateway and Studio image together. Refresh the dashboard after upgrading.
+Deploy matching workers and Core together. Verify worker readiness before resuming issuance. All link jobs contain the encrypted template snapshot captured at issuance.
 
 ### Approved pages and content
 
-Set the two default paths and optional `FERRULATCH_VERIFY_ALTERNATES` and `FERRULATCH_RESET_ALTERNATES` lists identically for migration, Core, Studio and workers. Run [check-pages.mjs](check-pages.mjs) with the same settings before offering destinations. Check every page against its intended SDK method. An explicit alternate must remain approved until Studio switches away from it. Core readiness fails if a selected path disappears. Restore the missing configuration or select another approved path through Studio. Keep previously issued destinations operational for at least the full link lifetime after the last issuance.
+Set the two default paths and optional `AUTHROOK_VERIFY_ALTERNATES` and `AUTHROOK_RESET_ALTERNATES` lists identically for migration, Core, Studio and workers. Run [check-pages.mjs](check-pages.mjs) with the same settings before offering destinations. Check every page against its intended SDK method. An explicit alternate must remain approved until Studio switches away from it. Core readiness fails if a selected path disappears. Restore the missing configuration or select another approved path through Studio. Keep previously issued destinations operational for at least the full link lifetime after the last issuance.
 
 Use [Studio](STUDIO.md#manage-policies-and-email) to publish a message. Plain-text subjects allow up to 100 UTF-8 bytes and bodies up to 1,200. Use letters, numbers, ordinary spaces, commas, exclamation and question marks, parentheses, hyphens, apostrophes and sentence-ending periods. Line breaks are allowed in the body. Include exactly one standalone `{{link}}` line. The service supplies the full same-origin link, including the fragment. HTML, extra placeholders and custom URLs are rejected. Templates are project configuration visible to the owner. Keep secrets, user information and credentials out of them. Security notifications have fixed wording.
 

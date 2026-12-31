@@ -41,9 +41,29 @@ pub(super) fn routes() -> Router<Arc<Admin>> {
             include_bytes!("dashboard/views.mjs"),
         ),
         (
-            "/mark.svg",
+            "/favicon.svg",
             "image/svg+xml",
-            include_bytes!("dashboard/mark.svg"),
+            include_bytes!("../../brand/favicon.svg"),
+        ),
+        (
+            "/authrook-black.svg",
+            "image/svg+xml",
+            include_bytes!("../../brand/authrook-black.svg"),
+        ),
+        (
+            "/authrook-white.svg",
+            "image/svg+xml",
+            include_bytes!("../../brand/authrook-white.svg"),
+        ),
+        (
+            "/authrook-r-black.svg",
+            "image/svg+xml",
+            include_bytes!("../../brand/authrook-r-black.svg"),
+        ),
+        (
+            "/authrook-r-white.svg",
+            "image/svg+xml",
+            include_bytes!("../../brand/authrook-r-white.svg"),
         ),
         (
             "/geist.woff2",

@@ -46,8 +46,8 @@ export function localStudio(settings,flags={}) {
 export function demoSettings(settings,port) {
   const c=config(settings);
   const value=port??c.DEMO_PORT??'3000';
-  if(c.PUBLIC_ORIGIN!=='http://localhost:'+value || c.FERRULATCH_VERIFY_PATH!=='/verify-email' ||
-      c.FERRULATCH_RESET_PATH!=='/reset-password')
+  if(c.PUBLIC_ORIGIN!=='http://localhost:'+value || c.AUTHROOK_VERIFY_PATH!=='/verify-email' ||
+      c.AUTHROOK_RESET_PATH!=='/reset-password')
     throw Error('The demo needs its own localhost origin and default email paths. Use a fresh project directory.');
   const next=update(settings,{DEMO_PORT:value});
   validate(config(next));
@@ -61,6 +61,10 @@ export function installPages(folder,files) {
 
 export function installDemo(c) {
   installPages('demo',['app.mjs','style.css']);
+  for(const name of ['authrook-black.svg','favicon.svg']) {
+    const bundled=existsSync(new URL('local/'+name,import.meta.url));
+    write('demo/'+name,asset((bundled?'local/':'../../brand/')+name),0o644);
+  }
   const sdk=existsSync(new URL('local/sdk.mjs',import.meta.url))?'local/sdk.mjs':'../client/index.js';
   write('demo/sdk.mjs',asset(sdk),0o644);
   write('demo/index.html',asset('local/index.html')

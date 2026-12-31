@@ -64,7 +64,7 @@ pub async fn second_factor(
 // Both enrollment and session-bound replacement grants authenticate these exact bytes.
 fn binding(id: Uuid, digest: &str, session: Option<&str>) -> String {
     format!(
-        "FerruLatch:setup:v1:{id}:{digest}:{}",
+        "AuthRook:setup:v1:{id}:{digest}:{}",
         session.unwrap_or("enroll")
     )
 }
@@ -215,14 +215,14 @@ pub async fn regenerate_codes(c: &mut PgConnection, id: Uuid) -> Result<Vec<Stri
 }
 
 #[test]
-fn legacy_grant_bindings_preserve_the_session_boundary() {
+fn grant_bindings_preserve_the_session_boundary() {
     let id = Uuid::nil();
     assert_eq!(
         binding(id, "proof", None),
-        format!("FerruLatch:setup:v1:{id}:proof:enroll")
+        format!("AuthRook:setup:v1:{id}:proof:enroll")
     );
     assert_eq!(
         binding(id, "proof", Some("session")),
-        format!("FerruLatch:setup:v1:{id}:proof:session")
+        format!("AuthRook:setup:v1:{id}:proof:session")
     );
 }

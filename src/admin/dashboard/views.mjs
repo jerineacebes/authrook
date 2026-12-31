@@ -29,7 +29,7 @@ const paths = {
   check:'m5 12 4 4 10-10'
 };
 export const icon = name => `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>`;
-const brand = `<div class="brand"><img width="30" height="30" src="/mark.svg" alt="">FerruLatch <span>Studio</span></div>`;
+const brand = `<div class="brand"><img class="light-logo" width="114" height="25" src="/authrook-black.svg" alt="AuthRook"><img class="dark-logo" width="114" height="25" src="/authrook-white.svg" alt="AuthRook"><span>Studio</span></div>`;
 const theme = `<div class="theme" role="group" aria-label="Appearance">${['System','Light','Dark'].map((name,i)=>
   `<button type="button" data-theme="${name}" title="${name} theme" aria-label="${name} theme">${icon(['sessions','sun','moon'][i])}</button>`).join('')}</div>`;
 const badge = (value, tone='') => `<span class="badge ${tone}">${escape(value)}</span>`;

@@ -58,7 +58,7 @@ if (process.argv[2] === 'flow') {
   writeFileSync('/tmp/authenticator',secret,{mode:0o600});
   const first = await api('mfa/confirm', {grant,code:totp(secret)});
   writeFileSync('/tmp/codes', JSON.stringify(first.data.codes), {mode:0o600});
-  assert.match(first.cookie, /^__Host-ferrulatch=[\w-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=7200; Secure$/);
+  assert.match(first.cookie, /^__Host-authrook=[\w-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=7200; Secure$/);
   const h = {cookie:first.cookie.split(';')[0]};
   const second = await api('login', {email,password,code:first.data.codes[0]});
   const other = {cookie:second.cookie.split(';')[0]};
@@ -66,7 +66,7 @@ if (process.argv[2] === 'flow') {
   const {data} = await api('sessions', undefined, h);
   await api('revoke', {id:data.find(s=>!s.current).id}, h);
   await api('me', undefined, other, 401);
-  assert.match((await api('logout', {}, h)).cookie, /^__Host-ferrulatch=; .*Max-Age=0; Secure$/);
+  assert.match((await api('logout', {}, h)).cookie, /^__Host-authrook=; .*Max-Age=0; Secure$/);
   await api('me', undefined, h, 401);
   // Requests for an existing signup or unknown reset never send mail.
   await api('signup', {email});

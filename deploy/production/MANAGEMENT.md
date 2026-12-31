@@ -82,6 +82,6 @@ The mail report splits pending jobs into queued, leased and retry counts. It inc
 
 ### Maintenance jobs
 
-Assign a separately controlled login to `ferrulatch_maintenance`. After a successful external backup, pass its actual completion timestamp as a bound parameter to `select auth.backup_completed($1::timestamptz)`. Future times are rejected and older reports cannot replace newer ones. This records a signal only. Schedule and verify encrypted backups, restore drills, expiry of old backups and external notifications independently.
+Assign a separately controlled login to `authrook_maintenance`. After a successful external backup, pass its actual completion timestamp as a bound parameter to `select auth.backup_completed($1::timestamptz)`. Future times are rejected and older reports cannot replace newer ones. This records a signal only. Schedule and verify encrypted backups, restore drills, expiry of old backups and external notifications independently.
 
 For audit retention, approve a cutoff based on your requirements and preserve required recovery records first. Run `select auth.prune_events($1::timestamptz)` with that fixed past cutoff in short, separately committed batches. Each call removes at most 1,000 older events and returns the count. Stop on zero and retry locked rows on a later run. There is no automatic event deletion. During restore keep Core and workers stopped until restored reset requests and other outstanding proofs have been invalidated and the [restore checklist](ACCOUNTS.md#deletion-and-restore) is complete.

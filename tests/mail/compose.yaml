@@ -26,7 +26,6 @@ services:
       AUTHROOK_VERIFY_PATH: ${TEST_VERIFY_PATH:?}
       AUTHROOK_VERIFY_ALTERNATES: /approved
       AUTHROOK_RESET_PATH: /account/reset
-      AUTHROOK_COOKIE_PROFILE: authrook
       AUTHROOK_KEY: ${TEST_MFA_KEY:?}
   worker:
     <<: *app

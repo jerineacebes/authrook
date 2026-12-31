@@ -5,22 +5,8 @@ use sqlx::{
 };
 use std::{env, fs};
 
-// Resolve each logical option exactly once, including empty assignments.
-// Non-product settings (DATABASE_URL, SMTP_PASSWORD, ...) have no aliases.
-fn lookup(name: &str) -> Result<Option<std::ffi::OsString>> {
-    let original = env::var_os(name);
-    let alias = name
-        .strip_prefix("FERRULATCH_")
-        .and_then(|suffix| env::var_os(format!("AUTHROOK_{suffix}")));
-    ensure!(
-        original.is_none() || alias.is_none(),
-        "Set exactly one spelling of {name}"
-    );
-    Ok(original.or(alias))
-}
-
 pub fn setting(name: &str) -> Result<Option<String>> {
-    lookup(name)?
+    env::var_os(name)
         .map(|v| {
             v.into_string()
                 .map_err(|_| anyhow::anyhow!("Invalid {name}"))
@@ -28,52 +14,18 @@ pub fn setting(name: &str) -> Result<Option<String>> {
         .transpose()
 }
 
-pub fn validate_aliases() -> Result<()> {
-    for suffix in [
-        "ENV",
-        "IMAGE",
-        "APP_DIR",
-        "SECRET_DIR",
-        "VERIFY_PATH",
-        "RESET_PATH",
-        "VERIFY_ALTERNATES",
-        "RESET_ALTERNATES",
-    ] {
-        setting(&format!("FERRULATCH_{suffix}"))?;
-    }
-    for suffix in ["KEY", "MAIL_KEY", "ADMIN_KEY"] {
-        let key = format!("FERRULATCH_{suffix}");
-        let direct = lookup(&key)?;
-        let file = lookup(&format!("{key}_FILE"))?;
-        ensure!(
-            direct.is_none() || file.is_none(),
-            "Set exactly one of {key} or its file"
-        );
-    }
-    authrook_cookies()?;
-    Ok(())
-}
-
-pub fn authrook_cookies() -> Result<bool> {
-    match setting("FERRULATCH_COOKIE_PROFILE")?.as_deref() {
-        None | Some("ferrulatch") => Ok(false),
-        Some("authrook") => Ok(true),
-        _ => anyhow::bail!("Cookie profile must be ferrulatch or authrook"),
-    }
-}
-
 pub fn production() -> Result<bool> {
-    match setting("FERRULATCH_ENV")?.as_deref() {
+    match setting("AUTHROOK_ENV")?.as_deref() {
         Some("production") => Ok(true),
         Some("development") | None => Ok(false),
-        _ => anyhow::bail!("FERRULATCH_ENV must be development or production"),
+        _ => anyhow::bail!("AUTHROOK_ENV must be development or production"),
     }
 }
 
 // Never include the file path, secret or parser input in startup errors.
 pub fn secret(name: &str) -> Result<String> {
     let file = format!("{name}_FILE");
-    let value = match (lookup(name)?, lookup(&file)?) {
+    let value = match (env::var_os(name), env::var_os(&file)) {
         (Some(value), None) => value
             .into_string()
             .map_err(|_| anyhow::anyhow!("Invalid {name}"))?,

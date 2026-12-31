@@ -10,9 +10,9 @@ x-core: &core
   <<: *process
   environment:
     PUBLIC_ORIGIN: http://localhost:8080
-    DATABASE_URL: postgres://ferrulatch_runtime:${KEY_DB}@${DB_HOST}/${DB_NAME}
-    FERRULATCH_KEY: ${KEY_USER}
-    FERRULATCH_MAIL_KEY: ${KEY_MAIL}
+    DATABASE_URL: postgres://authrook_runtime:${KEY_DB}@${DB_HOST}/${DB_NAME}
+    AUTHROOK_KEY: ${KEY_USER}
+    AUTHROOK_MAIL_KEY: ${KEY_MAIL}
 
 services:
   db:
@@ -54,17 +54,17 @@ services:
     network_mode: service:client
     command: [admin-serve]
     environment:
-      DATABASE_URL: postgres://ferrulatch_admin:${KEY_DB}@${DB_HOST}/${DB_NAME}
-      FERRULATCH_ADMIN_KEY: ${KEY_ADMIN}
+      DATABASE_URL: postgres://authrook_admin:${KEY_DB}@${DB_HOST}/${DB_NAME}
+      AUTHROOK_ADMIN_KEY: ${KEY_ADMIN}
       PUBLIC_ORIGIN: http://localhost:8080
       ADMIN_ORIGIN: https://studio.localhost:9443
   worker:
     <<: *process
     command: [worker]
     environment:
-      DATABASE_URL: postgres://ferrulatch_worker:${KEY_DB}@${DB_HOST}/${DB_NAME}
+      DATABASE_URL: postgres://authrook_worker:${KEY_DB}@${DB_HOST}/${DB_NAME}
       PUBLIC_ORIGIN: http://localhost:8080
-      FERRULATCH_MAIL_KEY: ${KEY_MAIL}
+      AUTHROOK_MAIL_KEY: ${KEY_MAIL}
       SMTP_MODE: capture
       SMTP_HOST: mail
       SMTP_FROM: capture@example.test

@@ -115,9 +115,9 @@ impl From<sqlx::Error> for Failure {
 
 impl From<anyhow::Error> for Failure {
     fn from(error: anyhow::Error) -> Self {
-        if let Some(rejected) = error.downcast_ref::<ferrulatch::PasswordRejected>() {
+        if let Some(rejected) = error.downcast_ref::<authrook::PasswordRejected>() {
             Self::InvalidPassword(rejected.0)
-        } else if error.is::<ferrulatch::InvalidLink>() {
+        } else if error.is::<authrook::InvalidLink>() {
             Self::InvalidLink
         } else {
             Self::Unavailable

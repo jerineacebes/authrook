@@ -10,7 +10,7 @@ pub async fn request(req: Request, next: Next) -> Response {
         .map(|m| m.as_str().to_owned())
         .unwrap_or_else(|| "unmatched".to_owned());
     let start = Instant::now();
-    let id = Uuid::from_bytes(ferrulatch::random());
+    let id = Uuid::from_bytes(authrook::random());
     let mut response = next.run(req).await;
     response
         .headers_mut()
@@ -27,11 +27,11 @@ async fn observe(db: &Db) -> anyhow::Result<Value> {
     let start = Instant::now();
     let mut c = db.acquire().await?;
     let wait = start.elapsed().as_millis() as i32;
-    ferrulatch::policy(&mut *c).await?;
+    authrook::policy(&mut *c).await?;
     config().keys.validate(&mut c).await?;
     let clock = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
     Ok(sqlx::query_scalar("select auth.core_heartbeat($1,$2,$3)")
-        .bind(ferrulatch::password_slots() as i32)
+        .bind(authrook::password_slots() as i32)
         .bind(wait)
         .bind(clock)
         .fetch_one(&mut *c)

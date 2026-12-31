@@ -2,7 +2,9 @@
 !Cargo.toml
 !Cargo.lock
 !src/
+!brand/
+brand/*
+!brand/*.svg
 !migrations/
 !LICENSE-*
 **/.authrook
-**/.ferrulatch

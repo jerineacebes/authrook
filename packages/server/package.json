@@ -1,12 +1,12 @@
 {
-  "name": "@ferrulatch/server",
-  "description": "Server-side session checks and middleware for FerruLatch",
-  "version": "0.1.0-alpha.1",
+  "name": "@authrook/server",
+  "description": "Server-side session checks and middleware for AuthRook",
+  "version": "0.2.0-alpha.1",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jerineacebes/ferrulatch.git",
+    "url": "git+https://github.com/jerineacebes/authrook.git",
     "directory": "packages/server"
   },
   "publishConfig": {

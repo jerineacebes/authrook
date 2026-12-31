@@ -5,21 +5,21 @@ WORKDIR /build
 COPY Cargo.lock Cargo.toml ./
 COPY migrations migrations
 COPY src src
+COPY brand brand
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/build/target \
     cargo build --locked --release --target x86_64-unknown-linux-musl && \
-    cp target/x86_64-unknown-linux-musl/release/ferrulatch /ferrulatch && \
-    ! readelf -l /ferrulatch | grep -q INTERP
+    cp target/x86_64-unknown-linux-musl/release/authrook /authrook && \
+    ! readelf -l /authrook | grep -q INTERP
 
 FROM scratch
 ENV PATH=/usr/local/bin
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-LABEL org.opencontainers.image.source="https://github.com/jerineacebes/ferrulatch"
+LABEL org.opencontainers.image.source="https://github.com/jerineacebes/authrook"
 LABEL org.opencontainers.image.licenses="MIT OR Apache-2.0"
-LABEL io.authrook.profiles="1"
-LABEL io.ferrulatch.cli="1" io.ferrulatch.schema="12"
-COPY LICENSE-* /usr/share/doc/ferrulatch/
-COPY --from=builder /ferrulatch /usr/local/bin/ferrulatch
+LABEL io.authrook.cli="1" io.authrook.schema="12"
+COPY LICENSE-* /usr/share/doc/authrook/
+COPY --from=builder /authrook /usr/local/bin/authrook
 USER 65532:65532
 EXPOSE 8080
-ENTRYPOINT ["ferrulatch"]
+ENTRYPOINT ["authrook"]
 CMD ["serve"]

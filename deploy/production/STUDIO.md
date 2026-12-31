@@ -5,7 +5,7 @@ Studio supports **one owner per deployment**. It runs independently of applicati
 ## Install or upgrade
 
 1. Run the [production setup](README.md). For an existing installation, a database administrator runs [admin-role.sql](admin-role.sql) once before grants. New installations receive the role in [bootstrap.sql](bootstrap.sql). Apply migrations through [0012](../../migrations/0012_monitoring.sql) and rerun [grants.sql](grants.sql). Core-only deployments also need the role for grants. Leave its password unset and omit the overlay until enabling administrator access.
-2. For Studio, provision an independent password with the database administrator and put the certificate-verified database URL for `ferrulatch_admin` in `admin_url`. The listener can manage the Studio identity, proofs and sessions and append allowlisted events. It can access application data through restricted management functions. It cannot read application tables directly or mint bootstrap tickets. The operator can issue tickets and revoke sessions but has no direct access to Studio tables.
+2. For Studio, provision an independent password with the database administrator and put the certificate-verified database URL for `authrook_admin` in `admin_url`. The listener can manage the Studio identity, proofs and sessions and append allowlisted events. It can access application data through restricted management functions. It cannot read application tables directly or mint bootstrap tickets. The operator can issue tickets and revoke sessions but has no direct access to Studio tables.
 3. Generate an independent random 32-byte key in unpadded base64url format for `admin_key`. Store it separately from database backups. Do not reuse application MFA or mail keys. The listener checks an enrolled authenticator at startup. An incorrect key stops startup. This version has one administrator key. Core key rotation does not rotate it. Preserve the correct key through backup retention.
 4. Provide a separate TLS certificate chain in `admin_chain` and private key in `admin_tls_key`. Keep these files under the same secret manager and permissions model as the [production secrets](README.md#configure-secrets). Use a dedicated HTTPS host such as `https://studio.example.net:9443`. Never put other applications on that host, including other ports. Keep access private via an authenticated tunnel or a restricted management network. Do not publish the API container or forward the public ingress to it.
 5. From the repository root, export the production settings and start the optional overlay.
@@ -22,7 +22,7 @@ docker compose -p myapp-auth -f deploy/production/compose.yaml -f deploy/product
 docker compose -p myapp-auth -f deploy/production/compose.yaml run --rm --no-deps operator admin-revoke
 ~~~
 
-Confirm revocation succeeded and the private port is closed. Disable the database login with `ALTER ROLE ferrulatch_admin NOLOGIN` while the overlay is absent. To re-enable, restore `LOGIN` and the same key, start the matching overlay and verify that old cookies fail. Do not issue a new bootstrap ticket for an existing owner.
+Confirm revocation succeeded and the private port is closed. Disable the database login with `ALTER ROLE authrook_admin NOLOGIN` while the overlay is absent. To re-enable, restore `LOGIN` and the same key, start the matching overlay and verify that old cookies fail. Do not issue a new bootstrap ticket for an existing owner.
 
 ## Use the dashboard
 
@@ -111,7 +111,7 @@ All routes below are relative to `/api/admin` on the **private origin only**. Se
 | POST /logout | Session | Revokes the current session and clears the cookie. |
 | POST /revoke-all | Recent session | Revokes every administrator session, including the caller, and clears the cookie. |
 
-Only the opaque `__Host-ferrulatch-admin` cookie is accepted. It is Secure, HttpOnly, SameSite=Strict, host-only and scoped to path `/`. Sessions expire after 30 minutes or ten minutes of inactivity. Recent proof lasts five minutes. Expired or revoked sessions return 401. A valid session missing recent proof returns 403 with `recent_auth_required` on a sensitive action. Require reauthentication and a new explicit confirmation before retrying. Clear private client state on logout or session failure. Do not continuously poll to keep an idle session alive.
+Only the opaque `__Host-authrook-admin` cookie is accepted. It is Secure, HttpOnly, SameSite=Strict, host-only and scoped to path `/`. Sessions expire after 30 minutes or ten minutes of inactivity. Recent proof lasts five minutes. Expired or revoked sessions return 401. A valid session missing recent proof returns 403 with `recent_auth_required` on a sensitive action. Require reauthentication and a new explicit confirmation before retrying. Clear private client state on logout or session failure. Do not continuously poll to keep an idle session alive.
 
 The database shares an eight-request budget per ten-minute window for each of three groups — setup and recovery, confirmation, and password plus TOTP checks. Successful attempts count. Honor Retry-After on 429. Ingress also limits requests by client address. Keep clocks synchronized. A TOTP step can be accepted only once across administrator sessions.
 

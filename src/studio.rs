@@ -34,7 +34,7 @@ impl Authenticator {
 
     pub fn begin(&self, id: Uuid, grant_digest: &str) -> Result<(Vec<u8>, String)> {
         let seed = random::<20>();
-        let aad = format!("FerruLatch:Studio:pending:{id}:{grant_digest}");
+        let aad = format!("AuthRook:Studio:pending:{id}:{grant_digest}");
         let sealed = self.0.seal(1, aad.as_bytes(), &seed)?;
         Ok((sealed, Secret::Raw(seed.to_vec()).to_encoded().to_string()))
     }
@@ -46,25 +46,21 @@ impl Authenticator {
         pending: &[u8],
         code: &str,
     ) -> Result<Option<(Vec<u8>, i64)>> {
-        let aad = format!("FerruLatch:Studio:pending:{id}:{grant_digest}");
+        let aad = format!("AuthRook:Studio:pending:{id}:{grant_digest}");
         let seed = self.0.open(1, aad.as_bytes(), pending)?;
         let Some(step) = factor::matching_step(seed.clone(), code, -1)? else {
             return Ok(None);
         };
-        let sealed = self.0.seal(
-            1,
-            format!("FerruLatch:Studio:active:{id}").as_bytes(),
-            &seed,
-        )?;
+        let sealed = self
+            .0
+            .seal(1, format!("AuthRook:Studio:active:{id}").as_bytes(), &seed)?;
         Ok(Some((sealed, step)))
     }
 
     pub fn check(&self, id: Uuid, sealed: &[u8], code: &str, last: i64) -> Result<Option<i64>> {
-        let seed = self.0.open(
-            1,
-            format!("FerruLatch:Studio:active:{id}").as_bytes(),
-            sealed,
-        )?;
+        let seed = self
+            .0
+            .open(1, format!("AuthRook:Studio:active:{id}").as_bytes(), sealed)?;
         ensure!(seed.len() == 20, "Invalid Studio authenticator");
         factor::matching_step(seed, code, last)
     }

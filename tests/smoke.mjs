@@ -10,8 +10,8 @@ function port(name, fallback) {
   return number;
 }
 const origin = process.env.PUBLIC_ORIGIN ?? 'http://localhost:' + port('AUTH_PORT', 8080);
-const pages = {verify:process.env.FERRULATCH_VERIFY_PATH ?? '/verify-email',
-  'reset-password':process.env.FERRULATCH_RESET_PATH ?? '/reset-password'};
+const pages = {verify:process.env.AUTHROOK_VERIFY_PATH ?? '/verify-email',
+  'reset-password':process.env.AUTHROOK_RESET_PATH ?? '/reset-password'};
 const endpoint = 'http://127.0.0.1:' + port('AUTH_PORT', 8080);
 const mail = 'http://127.0.0.1:' + port('MAIL_PORT', 8025) + '/api/v1/';
 const email = randomUUID() + '@example.test';
@@ -107,7 +107,7 @@ const verified = await checkResponse(race.find(r=>r.ok));
 assert.equal((await checkResponse(race.find(r=>!r.ok))).code,'invalid_link');
 const setup=verified.data.enrollment;
 assert.ok(setup.grant && setup.secret);
-await api('me',undefined,'ferrulatch='+setup.grant,401);
+await api('me',undefined,'authrook='+setup.grant,401);
 await api('verify', { token, password }, '', 400);
 assert.equal((await api('login', { email, password: randomUUID() }, '', 401)).code, 'invalid_credentials');
 const challenge = await api('login', { email, password });
@@ -120,7 +120,7 @@ assert.equal(pending.cookie,undefined);
 await api('mfa/confirm',{grant:setup.grant,code:'invalid'},'',401);
 const first = await api('mfa/confirm',{grant:setup.grant,code});
 await api('mfa/confirm',{grant:setup.grant,code},'',401);
-for (const ambiguous of [first.cookie + '; ' + first.cookie, 'ferrulatch=bad; ' + first.cookie]) {
+for (const ambiguous of [first.cookie + '; ' + first.cookie, 'authrook=bad; ' + first.cookie]) {
   assert.equal((await api('me', undefined, ambiguous, 401)).code, 'sign_in_required');
   await api('logout', {}, ambiguous, 401);
 }
@@ -134,8 +134,8 @@ await api('login', { email, password, code: one }, '', 401);
 const me = (await api('me', undefined, first.cookie)).data;
 assert.ok(me.id && me.email === email && me.mfa);
 if (process.env.TEST_SDK === '1') {
-  const { createClient, AuthError } = await import('@ferrulatch/client');
-  const { createAuth } = await import('@ferrulatch/server');
+  const { createClient, AuthError } = await import('@authrook/client');
+  const { createAuth } = await import('@authrook/server');
   const server = createAuth({url:endpoint, secure:false});
   const req = {headers:{cookie:first.cookie}};
   const client = createClient({fetch:(path,init)=>fetch(endpoint+path,{
@@ -147,7 +147,7 @@ if (process.env.TEST_SDK === '1') {
   assert.equal((await client.listSessions()).length,2);
   await assert.rejects(client.revokeSession('bad'), e =>
     e instanceof AuthError && e.status === 400 && e.code === 'invalid_request');
-  const stale = 'ferrulatch=' + 'x'.repeat(43);
+  const stale = 'authrook=' + 'x'.repeat(43);
   assert.equal(await server.getUser({headers:{cookie:stale}}), null);
   const anonymous = createClient({fetch:(path,init)=>fetch(endpoint+path, {
     ...init, headers:{cookie:stale},
@@ -178,7 +178,7 @@ await api('me', undefined, final.cookie, 401);
 for (let n = 0; n < 3; n++) await api('signup', { email });
 assert.equal((await api('signup', { email }, '', 429)).code, 'rate_limited');
 if (process.env.TEST_SDK === '1') {
-  const { createClient, AuthError } = await import('@ferrulatch/client');
+  const { createClient, AuthError } = await import('@authrook/client');
   const client = createClient({fetch:(path,init)=>fetch(endpoint+path, {
     ...init, headers:{...init.headers, origin},
   })});
@@ -190,7 +190,7 @@ console.log('PASS registration, MFA, session revocation, recovery, logout and li
 
 // Interrupted enrollment, account-bound replacement and recovery codes.
 if (process.env.TEST_SDK === '1') {
-  const { createClient } = await import('@ferrulatch/client');
+  const { createClient } = await import('@authrook/client');
   const email = randomUUID()+'@example.test';
   const password = randomUUID();
   let cookie='';

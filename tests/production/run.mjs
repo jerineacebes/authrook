@@ -6,24 +6,24 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const dir = mkdtempSync(join(tmpdir(), 'ferrulatch-test-'));
+const dir = mkdtempSync(join(tmpdir(), 'authrook-test-'));
 const app=join(dir,'public');
 mkdirSync(app);
 mkdirSync(join(app,'account'));
-const project = 'flprod' + randomBytes(6).toString('hex');
+const project = 'arprod' + randomBytes(6).toString('hex');
 const random = () => randomBytes(32).toString('base64url');
 const runtime = random(), migration = random(), rotation = random(), operator = random(), worker = random(), mailKey = random();
 const admin = random(), adminKey = random();
 const firstKey = random(), nextKey = random();
 const ring = JSON.stringify([{id:1,key:firstKey},{id:2,key:nextKey}]);
-const url = (role, password, host='db') => 'postgres://ferrulatch_' + role + ':' + password + '@' + host + '/postgres';
+const url = (role, password, host='db') => 'postgres://authrook_' + role + ':' + password + '@' + host + '/postgres';
 const env = {...process.env,
-  FERRULATCH_APP_DIR: app.replaceAll('\\','/'),
-  FERRULATCH_VERIFY_PATH:'/account/activate', FERRULATCH_RESET_PATH:'/account/reset',
-  FERRULATCH_VERIFY_ALTERNATES:'/account/welcome',FERRULATCH_RESET_ALTERNATES:'',
+  AUTHROOK_APP_DIR: app.replaceAll('\\','/'),
+  AUTHROOK_VERIFY_PATH:'/account/activate', AUTHROOK_RESET_PATH:'/account/reset',
+  AUTHROOK_VERIFY_ALTERNATES:'/account/welcome',AUTHROOK_RESET_ALTERNATES:'',
   SMTP_TEST_TO:'synthetic-probe@example.test',
-  FERRULATCH_IMAGE: process.env.TEST_IMAGE || 'ferrulatch:local',
-  FERRULATCH_SECRET_DIR: dir.replaceAll('\\','/'),
+  AUTHROOK_IMAGE: process.env.TEST_IMAGE || 'authrook:local',
+  AUTHROOK_SECRET_DIR: dir.replaceAll('\\','/'),
   ADMIN_ORIGIN:'https://studio:8443', PUBLIC_ORIGIN:'https://proxy:8443', SMTP_HOST:'mail.invalid', SMTP_FROM:'test@example.test',
   TEST_FRONT:'10.243.'+randomInt(1,255)+'.0/24', TEST_BACKEND:'10.242.'+randomInt(1,255)+'.0/24',
   PEER_POST_LIMIT:'220', TEST_SUBNET:'10.245.' + randomInt(1,255) + '.0/24',
@@ -87,78 +87,78 @@ try {
   file('mfa_key',random());
   run('up','-d','--wait','db','client','second','third');
   sql(script('bootstrap'));
-  sql('drop owned by ferrulatch_admin; drop role ferrulatch_admin');
+  sql('drop owned by authrook_admin; drop role authrook_admin');
   sql(script('admin-role'));
-  sql("alter role ferrulatch_admin password '"+admin+"';");
+  sql("alter role authrook_admin password '"+admin+"';");
   // Also exercise upgrading a database without an operator.
-  sql('drop owned by ferrulatch_operator; drop role ferrulatch_operator');
+  sql('drop owned by authrook_operator; drop role authrook_operator');
   sql(script('operator-role'));
-  sql("alter role ferrulatch_operator password '"+operator+"';");
-  assert.equal(sql("select rolcanlogin and has_database_privilege(rolname,current_database(),'CONNECT') from pg_roles where rolname='ferrulatch_worker'"),'t');
+  sql("alter role authrook_operator password '"+operator+"';");
+  assert.equal(sql("select rolcanlogin and has_database_privilege(rolname,current_database(),'CONNECT') from pg_roles where rolname='authrook_worker'"),'t');
   // Exercise the migration path from the previous non-login role as well.
-  sql('alter role ferrulatch_worker nologin; revoke connect on database postgres from ferrulatch_worker');
+  sql('alter role authrook_worker nologin; revoke connect on database postgres from authrook_worker');
   sql(script('worker-role'));
-  sql("alter role ferrulatch_worker password '"+worker+"';");
-  sql("alter role ferrulatch_rotator password '"+rotation+"';");
-  sql("alter role ferrulatch_runtime password '"+runtime+"'; alter role ferrulatch_migrator password '"+migration+"';");
+  sql("alter role authrook_worker password '"+worker+"';");
+  sql("alter role authrook_rotator password '"+rotation+"';");
+  sql("alter role authrook_runtime password '"+runtime+"'; alter role authrook_migrator password '"+migration+"';");
   file('migration_url',url('migrator',migration,'wrong-host'));
   refuse('migrate', [], /certificate|NotValidForName/i);
   file('migration_url',url('migrator',migration));
-  refuse('migrate',['FERRULATCH_VERIFY_PATH=https://other.test/redirect'],/absolute application path/);
+  refuse('migrate',['AUTHROOK_VERIFY_PATH=https://other.test/redirect'],/absolute application path/);
   run('run','--rm','--no-deps','migrate');
-  sql(script('grants'),'ferrulatch_migrator');
-  sql(script('grants'),'ferrulatch_migrator');
+  sql(script('grants'),'authrook_migrator');
+  sql(script('grants'),'authrook_migrator');
   for (const denied of ['create table auth.unwanted(id int)', 'create table public.unwanted(id int)',
     'create temp table unwanted(id int)', 'delete from auth.events', 'select * from auth.events',
     "update auth.events set event='bad'", 'update auth.users set disabled_at=now()',
     'select * from public._sqlx_migrations', 'truncate auth.sessions']) {
-    sql(denied,'ferrulatch_runtime',true);
+    sql(denied,'authrook_runtime',true);
   }
   for (const role of ['runtime','rotator','worker']) {
-    sql("select auth.manage_account(gen_random_uuid(),'disable-user')",'ferrulatch_'+role,true);
-    sql('select auth.update_policy(1,false,null,null,null)','ferrulatch_'+role,true);
-    sql('select * from auth.audit_history(null)','ferrulatch_'+role,true);
-    sql('update auth.policy set registration_open=false','ferrulatch_'+role,true);
+    sql("select auth.manage_account(gen_random_uuid(),'disable-user')",'authrook_'+role,true);
+    sql('select auth.update_policy(1,false,null,null,null)','authrook_'+role,true);
+    sql('select * from auth.audit_history(null)','authrook_'+role,true);
+    sql('update auth.policy set registration_open=false','authrook_'+role,true);
   }
   for (const table of ['users','passwords','sessions','factors','events','mail_outbox']) {
-    sql('select * from auth.'+table,'ferrulatch_operator',true);
+    sql('select * from auth.'+table,'authrook_operator',true);
   }
   for(const role of ['runtime','rotator','worker','operator']) {
-    sql('select * from studio.users_page(null,1,null,null)','ferrulatch_'+role,true);
-    sql('select studio.mail_report()','ferrulatch_'+role,true);
-    sql('select * from studio.filtered_history(null,null,null,null,null,null,null)','ferrulatch_'+role,true);
-    sql('select studio.health()','ferrulatch_'+role,true);
-    sql('select studio.overview()','ferrulatch_'+role,true);
-    sql('select studio.email_settings()','ferrulatch_'+role,true);
-    sql("update auth.email_settings set subject='bad'",'ferrulatch_'+role,true);
-    sql('select * from studio.owner','ferrulatch_'+role,true);
-    sql('select * from studio.sessions','ferrulatch_'+role,true);
+    sql('select * from studio.users_page(null,1,null,null)','authrook_'+role,true);
+    sql('select studio.mail_report()','authrook_'+role,true);
+    sql('select * from studio.filtered_history(null,null,null,null,null,null,null)','authrook_'+role,true);
+    sql('select studio.health()','authrook_'+role,true);
+    sql('select studio.overview()','authrook_'+role,true);
+    sql('select studio.email_settings()','authrook_'+role,true);
+    sql("update auth.email_settings set subject='bad'",'authrook_'+role,true);
+    sql('select * from studio.owner','authrook_'+role,true);
+    sql('select * from studio.sessions','authrook_'+role,true);
   }
   for(const q of ['select * from auth.mail_outbox','select * from auth.events','select * from auth.reset_requests',
       "select auth.manage_account(gen_random_uuid(),'disable-user')",'select * from auth.users','select * from auth.sessions','select * from auth.passwords',
       "select studio.control('admin-revoke',null)",'insert into studio.tickets default values',
       'update studio.sessions set verified=now()', 'delete from studio.owner']) {
-    sql(q,'ferrulatch_admin',true);
+    sql(q,'authrook_admin',true);
   }
-  sql('select * from auth.relay','ferrulatch_admin',true);
-  sql('select * from auth.audit_entries','ferrulatch_admin',true);
-  sql('select * from auth.email_settings','ferrulatch_admin',true);
-  sql('select * from auth.take_test()','ferrulatch_runtime',true);
-  sql('delete from auth.users','ferrulatch_operator',true);
-  sql('select * from auth.policy','ferrulatch_operator',true);
-  sql("insert into auth.events(event) values('login')",'ferrulatch_runtime',true);
-  sql("select auth.record_event(null,'login')",'ferrulatch_operator',true);
-  sql('update auth.users set disabled_at=now()','ferrulatch_runtime',true);
-  sql('select * from auth.mail_outbox','ferrulatch_runtime',true);
-  sql('select sealed from auth.mfa_grants','ferrulatch_rotator',true);
+  sql('select * from auth.relay','authrook_admin',true);
+  sql('select * from auth.audit_entries','authrook_admin',true);
+  sql('select * from auth.email_settings','authrook_admin',true);
+  sql('select * from auth.take_test()','authrook_runtime',true);
+  sql('delete from auth.users','authrook_operator',true);
+  sql('select * from auth.policy','authrook_operator',true);
+  sql("insert into auth.events(event) values('login')",'authrook_runtime',true);
+  sql("select auth.record_event(null,'login')",'authrook_operator',true);
+  sql('update auth.users set disabled_at=now()','authrook_runtime',true);
+  sql('select * from auth.mail_outbox','authrook_runtime',true);
+  sql('select sealed from auth.mfa_grants','authrook_rotator',true);
   for (const denied of ['select * from auth.mfa_grants','select * from auth.links','select * from auth.users','select * from auth.factors',
       'select * from auth.sessions','select * from auth.passwords','insert into auth.mail_outbox default values']) {
-    sql(denied,'ferrulatch_worker',true);
+    sql(denied,'authrook_worker',true);
   }
-  sql('update auth.factor_writer set key_id=2','ferrulatch_runtime',true);
-  sql('update auth.factors set sealed=null','ferrulatch_runtime',true);
-  sql('select * from auth.passwords','ferrulatch_rotator',true);
-  sql('update auth.factors set last_step=-1','ferrulatch_rotator',true);
+  sql('update auth.factor_writer set key_id=2','authrook_runtime',true);
+  sql('update auth.factors set sealed=null','authrook_runtime',true);
+  sql('select * from auth.passwords','authrook_rotator',true);
+  sql('update auth.factors set last_step=-1','authrook_rotator',true);
   console.log('PASS migration, repeatable grants and runtime restrictions');
   file('runtime_url',url('runtime',runtime,'wrong-host'));
   refuse('auth', [], /certificate|NotValidForName/i);
@@ -168,9 +168,9 @@ try {
   refuse('auth', [], /Invalid account operator permissions/);
   file('runtime_url',url('runtime',runtime));
   refuse('auth', ['PUBLIC_ORIGIN=http://localhost:8080'], /external HTTPS origin/);
-  refuse('auth', ['FERRULATCH_RESET_PATH=/api/auth/reset-password'], /reserved/);
-  refuse('auth', ['FERRULATCH_RESET_PATH=/account/activate'], /distinct/);
-  refuse('auth', ['FERRULATCH_VERIFY_PATH='], /absolute application path/);
+  refuse('auth', ['AUTHROOK_RESET_PATH=/api/auth/reset-password'], /reserved/);
+  refuse('auth', ['AUTHROOK_RESET_PATH=/account/activate'], /distinct/);
+  refuse('auth', ['AUTHROOK_VERIFY_PATH='], /absolute application path/);
   refuse('worker', ['SMTP_MODE=capture'], /SMTP_MODE/);
   refuse('admin-api',['ADMIN_ORIGIN=https://proxy:9443'],/distinct HTTPS host/);
   file('admin_url',url('runtime',runtime));
@@ -181,11 +181,7 @@ try {
   refuse('auth', [], /independent of MFA keys/);
   file('mail_key',mailKey);
   refuse('auth', ['PEER_POST_LIMIT=0'], /PEER_POST_LIMIT/);
-  refuse('auth', ['FERRULATCH_KEY=duplicate'], /exactly one/);
-  for(const key of ['ENV','KEY','KEY_FILE','MAIL_KEY','VERIFY_PATH','RESET_ALTERNATES','COOKIE_PROFILE'])
-    refuse('auth',['AUTHROOK_'+key+'=duplicate'],/exactly one/);
-  refuse('admin-api',['AUTHROOK_ADMIN_KEY=duplicate'],/exactly one/);
-  refuse('worker',['AUTHROOK_MAIL_KEY_FILE=duplicate'],/exactly one/);
+  refuse('auth', ['AUTHROOK_KEY=duplicate'], /exactly one/);
   file('mfa_key','A'.repeat(43));
   refuse('auth', [], /Replace the test MFA key/);
   file('mfa_key',ring);
@@ -195,10 +191,10 @@ try {
   try {
     client('client','flow');
     const probe=['exec','-T','-e','NODE_EXTRA_CA_CERTS=/ca.crt','-e','PUBLIC_ORIGIN='+env.PUBLIC_ORIGIN,
-      '-e','FERRULATCH_VERIFY_PATH='+env.FERRULATCH_VERIFY_PATH,
-      '-e','FERRULATCH_VERIFY_ALTERNATES='+env.FERRULATCH_VERIFY_ALTERNATES,'-e'];
-    console.log(run(...probe,'FERRULATCH_RESET_PATH='+env.FERRULATCH_RESET_PATH,'client','node','/check-pages.mjs'));
-    docker([...compose,...probe,'FERRULATCH_RESET_PATH=/missing','client','node','/check-pages.mjs'],undefined,/got HTTP 404/);
+      '-e','AUTHROOK_VERIFY_PATH='+env.AUTHROOK_VERIFY_PATH,
+      '-e','AUTHROOK_VERIFY_ALTERNATES='+env.AUTHROOK_VERIFY_ALTERNATES,'-e'];
+    console.log(run(...probe,'AUTHROOK_RESET_PATH='+env.AUTHROOK_RESET_PATH,'client','node','/check-pages.mjs'));
+    docker([...compose,...probe,'AUTHROOK_RESET_PATH=/missing','client','node','/check-pages.mjs'],undefined,/got HTTP 404/);
     // Two security notices precede the signup. Observe its complete retry
     // state in a single snapshot before another worker lease can begin.
     const signupRetry=()=>sql(`select count(*)=1 and bool_and(
@@ -245,7 +241,7 @@ try {
     assert.deepEqual(edits[1].before,defaults);
     assert.deepEqual(edits[1].after,closed);
     assert.deepEqual(edits[0].after,restored);
-    assert.equal(edits[0].operator,'ferrulatch_operator');
+    assert.equal(edits[0].operator,'authrook_operator');
     for (const name of ['signup_closed','password_rejected','login_limited']) {
       assert.ok(history.some(e=>e.action===name && e.outcome==='denied' && e.subject===null));
     }
@@ -287,7 +283,7 @@ try {
     sql('alter table auth.events drop constraint blocked_action');
     assert.equal(sql("select count(*) from auth.sessions where token like 'private_marker_%'"),'2');
     assert.equal(operatorJob('health-status').database,'reachable');
-    sql("set role ferrulatch_maintenance; select auth.backup_completed(now()-interval '1 hour')");
+    sql("set role authrook_maintenance; select auth.backup_completed(now()-interval '1 hour')");
     management('manage');
     for(let n=0;n<20;n++) {
       if(sql("select count(*) from auth.links where email='manage@example.test'")==='1') break;
@@ -333,7 +329,7 @@ try {
     assert.match(job('verify-keys'),/version=2 checked=2 failures=0/);
     // Restore to an isolated database. Never serve requests from the backup.
     sql('create database restored');
-    sql('revoke all on database restored from public; grant connect on database restored to ferrulatch_rotator, ferrulatch_operator');
+    sql('revoke all on database restored from public; grant connect on database restored to authrook_rotator, authrook_operator');
     run('exec','-T','db','pg_restore','-U','postgres','--exit-on-error','-d','restored','/tmp/before.dump');
     file('rotation_url',url('rotator',rotation).replace('/postgres','/restored'));
     file('mfa_key',firstKey);
@@ -360,14 +356,14 @@ try {
     assert.equal(sql("select count(*) from auth.passwords where user_id='"+id+"'"),'0');
     fixture('reset');
     client('client','revoked');
-    assert.equal(sql("select count(*) from auth.events where operator_login='ferrulatch_operator' and user_id='"+id+"'"),'4');
+    assert.equal(sql("select count(*) from auth.events where operator_login='authrook_operator' and user_id='"+id+"'"),'4');
     const deleted = operate('delete-user','--confirm-delete');
     assert.match(deleted,/^operation=delete-user event=\d+$/);
     failed(['reactivate-user',id],/Account not found/);
     const erased = `select not exists(select from auth.users where id='${id}')
       and not exists(select from auth.events where user_id='${id}')
       and not exists(select from auth.mail_outbox where recipient_id='${id}')
-      and exists(select from auth.events where operator_login='ferrulatch_operator'
+      and exists(select from auth.events where operator_login='authrook_operator'
         and event='delete-user' and user_id is null)`;
     assert.equal(sql(erased),'t');
     assert.equal(sql("select count(*) from auth.users where email='new@example.test'"),'1');

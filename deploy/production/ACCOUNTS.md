@@ -4,8 +4,8 @@ Use the private, one-shot `operator` service from the repository root with the [
 
 ## Before the first operation
 
-- For a new installation use [bootstrap.sql](bootstrap.sql). For an existing installation without this role run [operator-role.sql](operator-role.sql) once as the database administrator. Provision a separate password for `ferrulatch_operator` and a verified TLS connection URL in `operator_url`. Do not grant membership to the API, worker or application.
-- Stop legacy processes, apply [migration 0006](../../migrations/0006_account_lifecycle.sql) and [policy migration 0007](POLICIES.md) with the migration job, then apply [grants.sql](grants.sql) as the migrator. Deploy matching API and worker versions. Older API versions cannot check the version of a password proof. Drain pre-upgrade security notices before deletion if required by your retention policy. See [mail retention](MAIL.md#security-notifications).
+- For a new installation use [bootstrap.sql](bootstrap.sql). For an existing installation without this role run [operator-role.sql](operator-role.sql) once as the database administrator. Provision a separate password for `authrook_operator` and a verified TLS connection URL in `operator_url`. Do not grant membership to the API, worker or application.
+- Complete the [migration and grant steps](README.md#deploy-and-verify) and deploy matching API and worker versions. Review [mail retention](MAIL.md#security-notifications).
 - Verify the deployment and immutable Core user UUID against the application's account record. Check the identity of the requester independently. Record the human operator, approved action, reason, UUID and time in a protected log independent of database recovery. The database records the login, which can be shared by multiple operators. Keep secrets and personal details out of command lines and support logs.
 
 ## Choose one operation

@@ -58,7 +58,6 @@ mod tests {
         assert!(!valid_password(&"🦀".repeat(129)));
         assert!(!valid_password("  PASSWORDpassword  "));
         for password in [
-            "FerruLatchPassword",
             "AuthRookPassword",
             "authrook1234567",
             "AuthRookStudio123456",

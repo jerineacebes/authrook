@@ -1,4 +1,4 @@
--- Portable schema for FerruLatch. No application roles or profile data.
+-- Portable schema for AuthRook. No application roles or profile data.
 create schema auth;
 revoke all on schema auth from public;
 create table auth.users(

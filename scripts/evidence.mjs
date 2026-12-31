@@ -37,12 +37,12 @@ const digest=file=>createHash('sha256').update(readFileSync(file)).digest('hex')
 const command=(cmd,...args)=>execFileSync(cmd,args,{encoding:'utf8'}).trim();
 
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
-  const image=process.env.TEST_IMAGE||'ferrulatch:local';
+  const image=process.env.TEST_IMAGE||'authrook:local';
   const id=command('docker','image','inspect','--format','{{.Id}}',image);
   const qualification=json('evidence/qualification.json'), security=json('evidence/security.json');
   verifyEvidence(qualification,security,id,process.argv.includes('--full'));
   const version=json('packages/cli/package.json').version;
-  const files=['','-client','-server','-deployment'].map(part=>'ferrulatch'+part+'-'+version+'.tgz');
+  const files=['','-client','-server','-deployment'].map(part=>'authrook'+part+'-'+version+'.tgz');
   const commit=command('git','rev-parse','HEAD');
   const dirty=Boolean(command('git','status','--porcelain'));
   if(process.env.GITHUB_ACTIONS && (dirty || process.env.GITHUB_SHA!==commit)) throw Error('Unexpected source revision');

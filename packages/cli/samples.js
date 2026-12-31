@@ -37,7 +37,7 @@ export async function seed(c,show=false) {
     save();
   }
   if(!show) {
-    console.log('Sample logins available. Run ferrulatch samples in a private terminal.');
+    console.log('Sample logins available. Run authrook samples in a private terminal.');
     return;
   }
   console.log('Private demo credentials. Codes change every 30 seconds and work once.');

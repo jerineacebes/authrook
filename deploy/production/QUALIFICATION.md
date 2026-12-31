@@ -12,18 +12,18 @@ npm audit --audit-level=high
 npm test
 npm run packaging
 node tests/deployment.mjs
-docker build -t ferrulatch:local .
+docker build -t authrook:local .
 node tests/cli.mjs
 node tests/mail/run.mjs
 node tests/production/run.mjs
 npm run security
 npm run qualify
 npm run evidence
-node scripts/check-image.mjs ferrulatch:local dist/qualification.json
+node scripts/check-image.mjs authrook:local dist/qualification.json
 (cd dist && sha256sum -c TESTED_SHA256SUMS)
 ~~~
 
-Also run the Rust, PostgreSQL and SDK checks in the verification workflow. Run the suite with no production credentials or mounted production data. Use a new checkout for each candidate. An interrupted run may leave a Docker project beginning with `flqual`. Identify the exact project by Docker labels before removing its disposable containers, network and volumes. Do not share a Docker daemon with an application.
+Also run the Rust, PostgreSQL and SDK checks in the verification workflow. Run the suite with no production credentials or mounted production data. Use a new checkout for each candidate. An interrupted run may leave a Docker project beginning with `arqual`. Identify the exact project by Docker labels before removing its disposable containers, network and volumes. Do not share a Docker daemon with an application.
 
 ## Capacity and failure recovery
 

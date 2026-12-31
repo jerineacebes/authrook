@@ -1,4 +1,4 @@
-//! Versioned TOTP keys. Only legacy version 1 uses the original UUID-only AAD.
+//! Every TOTP record is bound to its owner and key version.
 use super::*;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use serde::Deserialize;
@@ -16,8 +16,8 @@ struct Entry {
 
 pub struct FactorKeys(BTreeMap<i32, LessSafeKey>);
 
-// Historical key-check bytes and TOTP domain are durable data formats.
-const CHECK: &[u8] = b"FerruLatch MFA key check";
+// Key-check bytes and TOTP domain are durable data formats.
+const CHECK: &[u8] = b"AuthRook MFA key check";
 const BAD_CONFIG: &str = "Invalid MFA key configuration";
 
 impl FactorKeys {
@@ -95,16 +95,12 @@ impl FactorKeys {
     }
 
     fn binding(id: Uuid, version: i32) -> Vec<u8> {
-        if version == 1 {
-            id.as_bytes().to_vec()
-        } else {
-            [
-                b"FerruLatch:TOTP:".as_slice(),
-                &version.to_be_bytes(),
-                id.as_bytes(),
-            ]
-            .concat()
-        }
+        [
+            b"AuthRook:TOTP:".as_slice(),
+            &version.to_be_bytes(),
+            id.as_bytes(),
+        ]
+        .concat()
     }
 
     pub(crate) fn encrypt(&self, id: Uuid, version: i32, seed: &[u8]) -> Result<Vec<u8>> {
@@ -125,7 +121,7 @@ impl FactorKeys {
         Ok(())
     }
 
-    // Do not pin a mistaken key over an existing legacy enrollment. Concurrent
+    // Do not pin a mistaken key over an existing enrollment. Concurrent
     // replicas must verify the winning check record before accepting requests.
     pub async fn register(&self, db: &PgPool) -> Result<()> {
         let mut tx = db.begin().await?;
@@ -329,7 +325,7 @@ impl FactorKeys {
     }
 }
 
-// Database-local advisory lock reserved for the FerruLatch MFA writer.
+// Database-local advisory lock reserved for the AuthRook MFA writer.
 // Read the writer in a separate statement after acquisition (READ COMMITTED).
 pub(crate) async fn lock_writer(c: &mut PgConnection, exclusive: bool) -> Result<()> {
     sqlx::query(if exclusive {

@@ -1,4 +1,4 @@
-# FerruLatch production readiness plan
+# AuthRook production readiness plan
 
 Build reusable authentication for personal projects. Each application owns its sign-in experience. Its operator can manage users and troubleshoot delivery in a private dashboard.
 
@@ -12,15 +12,13 @@ Build reusable authentication for personal projects. Each application owns its s
 
 Defer prebuilt end-user authentication pages, component packages, themes and generators. Revisit them if repeated work across projects justifies a separate package. Studio remains in scope.
 
-## Decision · Immediate headless transition
+## Decision · Application-owned pages
 
-At the upgrade, remove the built-in verification and password reset forms. Invalidate all outstanding signup and reset links and cancel their pending email jobs. There is no grace period, redirect or fallback form. Anyone with a previous email must request a fresh link from the application.
-
-New emails open application pages on the configured origin. Core keeps the verification and reset POST endpoints. The cutover preserves existing accounts, passwords, confirmed authenticators, unused recovery codes and valid sessions. Unfinished enrollment requires fresh mailbox proof.
+AuthRook starts with a fresh database. Email links open application pages on the configured origin. Core exposes verification and reset POST endpoints. It serves no public sign-in or recovery forms.
 
 ## Starting point after PR 5
 
-PRs 1–5 describe changes in the working tree relative to `65cb08b` (`0.1.0-alpha.1`). Local regression results do not qualify a published release. Preserve these checks on every candidate.
+PRs 1–5 established the original safety checks. This alpha requires a fresh installation. Preserve these checks on every candidate.
 
 | Work | Evidence to rerun |
 |---|---|
@@ -49,15 +47,9 @@ Start with PR 6. Each PR includes its own regression tests, documentation and up
 | **8 · Account lifecycle** (implemented locally) | Use PR 6 proof invalidation and PR 7 contracts. Add restricted operations to disable, reactivate, revoke and delete accounts. Define retention and deletion across application records and backups. | A disable racing login leaves no usable session, link or grant. Reactivation restores no revoked access. Recheck deletion during the restore drill. |
 | **9 · Policies and audit events** (implemented locally) | Build on PR 8. Define registration controls, password rules in B4, secure defaults and a record of security changes. Keep secrets outside editable settings. | Closing signup blocks creation while existing users can sign in and recover. Check concurrent policy edits, redaction and rollback. |
 
-#### PRs 6–7 · Release sequence
+#### Headless application checks
 
-Release PRs 6 and 7 together as a breaking alpha update. The [client](packages/client/README.md) hands enrollment to the application. Run the [page checks](deploy/production/check-pages.mjs) and follow the [deployment instructions](deploy/production/README.md#headless-cutover).
-
-1. **Prepare the application.** Ship the [client](packages/client/index.js), types and a documented example of verification through MFA confirmation. Provision both application paths before switching. Verify that the [gateway](deploy/production/nginx.conf) routes them to the application. Fail deployment checks if either path is missing, points outside the origin or loops back to a retired API page.
-2. **Pause old traffic and mail.** Announce the resend requirement. Stop legacy issuance, redemption and enrollment across all replicas. Drain in-flight requests and stop old workers before invalidation. Record the affected counts without recording tokens or addresses.
-3. **Invalidate once.** In [migration 0005](migrations/0005_headless.sql), delete outstanding signup and reset links. The [existing foreign key](migrations/0003_mail_outbox.sql) removes linked jobs, including retries and leased rows. Clear unfinished enrollment proofs and pending seeds. Verify that rerunning deployment cannot invalidate newly issued links. A message already accepted by SMTP may still arrive, but its token must fail.
-4. **Switch all consumers.** Deploy the [API-only routes](src/http.rs). Keep POST `/api/auth/verify` and `/api/auth/reset-password`. Start compatible workers before enabling new producers. [The worker](src/mail.rs) must use the approved application destination consistently on retries. No legacy handler may serve traffic after activation.
-5. **Verify and reopen.** Test both email types with synthetic accounts before admitting requests. If checks fail, keep affected flows closed until a compatible build passes. Rollback must never restore invalidated links, old enrollment seeds or password-only seed disclosure.
+Use the [client](packages/client/README.md) for application-owned enrollment. Run the [page checks](deploy/production/check-pages.mjs) before opening traffic. Start the worker before issuing messages and exercise both email flows with synthetic accounts.
 
 | Case | Required behavior |
 |---|---|
@@ -94,7 +86,7 @@ The [monitoring guide](deploy/production/STUDIO.md#monitor-and-troubleshoot) cov
 
 | PR | Work and dependencies | How to verify |
 |---|---|---|
-| **16 · CLI and deployment** (implemented locally) | Package PRs 6–15 for Core alone and optional Studio. Add a PR 5 upgrade preflight for both application paths, a resend notice and the PR 6–7 cutover procedure. Document private access, version compatibility and rollback. | Rehearse fresh install, upgrade, repeat deployment, Studio enablement and removal. Verify old links fail, new links survive restart and confirmed users can still sign in with either profile. |
+| **16 · CLI and deployment** (implemented locally) | Package PRs 6–15 for Core alone and optional Studio. Verify application pages before upgrades. Document private access, version compatibility and rollback. | Rehearse fresh install, upgrade, repeat deployment, Studio enablement and removal. Verify expired links fail, new links survive restart and confirmed users can still sign in with either profile. |
 | **17 · Release qualification** (short drills implemented, approval pending) | Run G and H against the PR 16 candidate. Record load, failover, restore, mail and incident drills, supply-chain checks, independent review and retests. Cover user and admin access after restore. | Produce the release evidence record. Block real users until the pilot gate passes. Rehearse rollback and prove revoked access stays revoked. |
 | **18 · Local developer experience** (implemented locally) | Launch Studio, a separate SDK demo and optional synthetic users with project-local TLS and guided owner enrollment. | Test the packaged CLI on fresh and existing projects, preserve identity on restart and verify that the demo cannot reach private routes. |
 
@@ -147,12 +139,12 @@ Keep [compose.yaml](compose.yaml) and Mailpit local. Extend the [production prof
 
 PR 4 added [versioned factor keys](src/keys.rs). Follow the [rotation runbook](deploy/production/KEY_ROTATION.md) and verify the procedure on the target deployment. Mail uses a [separate key lifecycle](deploy/production/MAIL.md).
 
-- [x] Add a numbered migration with a key ID for existing and new factors. Map legacy rows to the original key explicitly. Never edit [0001_auth.sql](migrations/0001_auth.sql). Store key material outside PostgreSQL, version it separately from backups and provide independent access controls for factor and mail keys.
+- [x] Add a numbered migration with a key ID for existing and new factors. Keep migrations immutable after the first AuthRook release. Store key material outside PostgreSQL, version it separately from backups and provide independent access controls for factor and mail keys.
 - [x] Add a key provider with one active writer and multiple read versions per purpose. Preserve authenticated encryption and user binding. Check configured key IDs and verify a protected test record at startup so a wrong key under a valid ID fails readiness. Keep key material out of command arguments, diagnostics and images.
 - [x] Deploy readers everywhere first. Activate the new write version, then run a resumable, bounded re-encryption job with conditional updates to avoid clobbering factor changes. Count outstanding rows and verification failures by version. Stop on integrity errors and alert. Keep older keys available for retained backups under controlled access.
 - [ ] Document planned rotation separately from compromise response. If seed exposure is suspected, quarantine affected accounts, revoke sessions, invalidate affected recovery material and require secure re-enrollment. Re-encryption alone cannot resolve disclosed seeds.
 
-**Pass criteria.** Upgrade an alpha fixture, rotate during normal sign-in, stop and resume the job, then restore a pre-rotation backup with its matching keys. Verify confirmed factors, replay state and recovery codes survive routine rotation. Prove rollback works with a compatible reader and that missing or incorrect keys block readiness.
+**Pass criteria.** Create an AuthRook fixture, rotate during normal sign-in, stop and resume the job, then restore a pre-rotation backup with its matching keys. Verify confirmed factors, replay state and recovery codes survive routine rotation. Prove rollback works with a compatible reader and that missing or incorrect keys block readiness.
 
 ## E. Deliver authentication email reliably
 
@@ -178,7 +170,7 @@ PR 6 moves setup out of password login into [scoped enrollment and replacement](
 | All factors lost | No accepted self-service proof | Deny access, provide a documented support response, never remove MFA on email reset alone |
 
 - [x] Store only grant digests, bind them to user, purpose and expiry, rate-limit attempts and consume proofs exactly once. Use a narrowly scoped flow with no authority at `/me`. Require new proof after expiry or credential changes. Prevent replacement races with the same locking rules as B1.
-- [x] Update HTTP contracts, client methods, TypeScript declarations, SDK examples and integration tests together. Applications render the screens. Verification and reset must work without a FerruLatch page. Explain recovery-code storage and what to do if the initial response is lost. Add security notifications for factor changes, recovery-code use and password reset. Never include credentials in notifications.
+- [x] Update HTTP contracts, client methods, TypeScript declarations, SDK examples and integration tests together. Applications render the screens. Verification and reset must work without a AuthRook page. Explain recovery-code storage and what to do if the initial response is lost. Add security notifications for factor changes, recovery-code use and password reset. Never include credentials in notifications.
 - [ ] Treat the changed first-login response as a breaking alpha contract. Ship a coordinated version with migration instructions. Invalidate unfinished alpha enrollments and require fresh mailbox proof. Retain confirmed accounts. Route enrollment only to compatible replicas during cutover and prevent legacy handlers from serving the old flow after activation.
 - [x] Add [restricted account commands](deploy/production/ACCOUNTS.md) with transactional audit, disablement, reactivation, revocation and deletion. [Concurrency tests](src/http/tests.rs) cover login and reset issuance. The [production rehearsal](tests/production/run.mjs) replays a deletion against an isolated backup. Application records, retention periods and the full deployment restore drill remain operator responsibilities.
 

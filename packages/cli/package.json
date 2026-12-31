@@ -1,12 +1,12 @@
 {
-  "name": "ferrulatch",
-  "description": "Manage a per-project FerruLatch development server with Docker Compose",
-  "version": "0.1.0-alpha.1",
+  "name": "authrook",
+  "description": "Manage a per-project AuthRook development server with Docker Compose",
+  "version": "0.2.0-alpha.1",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jerineacebes/ferrulatch.git",
+    "url": "git+https://github.com/jerineacebes/authrook.git",
     "directory": "packages/cli"
   },
   "publishConfig": {
@@ -16,7 +16,7 @@
     "node": ">=22"
   },
   "bin": {
-    "ferrulatch": "bin.js"
+    "authrook": "bin.js"
   },
   "files": [
     "bin.js",
@@ -33,7 +33,8 @@
     "local/sdk.mjs",
     "upgrade.js",
     "project.js",
-    "identity.js",
+    "local/authrook-black.svg",
+    "local/favicon.svg",
     "journal.js",
     "stack.js",
     "studio.yaml",

@@ -1,6 +1,6 @@
 # Loopback development example. Use a dedicated database per deployment.
 x-service: &service
-  image: ${FERRULATCH_IMAGE:?Missing image}
+  image: ${AUTHROOK_IMAGE:?Missing image}
   read_only: true
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
@@ -9,12 +9,12 @@ services:
   db:
     image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     environment:
-      POSTGRES_DB: ferrulatch
-      POSTGRES_USER: ferrulatch
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run ferrulatch init}
+      POSTGRES_DB: authrook
+      POSTGRES_USER: authrook
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run authrook init}
     volumes: [database:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "ferrulatch", "-d", "ferrulatch"]
+      test: ["CMD", "pg_isready", "-U", "authrook", "-d", "authrook"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -25,7 +25,7 @@ services:
     <<: *service
     command: [migrate]
     environment:
-      DATABASE_URL: &url postgres://ferrulatch:${DB_PASSWORD}@db/ferrulatch
+      DATABASE_URL: &url postgres://authrook:${DB_PASSWORD}@db/authrook
     depends_on:
       db: {condition: service_healthy}
   auth:
@@ -34,13 +34,12 @@ services:
     environment:
       DATABASE_URL: *url
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Missing origin}
-      FERRULATCH_COOKIE_PROFILE: ${FERRULATCH_COOKIE_PROFILE-ferrulatch}
-      FERRULATCH_VERIFY_PATH: ${FERRULATCH_VERIFY_PATH-/verify-email}
-      FERRULATCH_RESET_PATH: ${FERRULATCH_RESET_PATH-/reset-password}
-      FERRULATCH_VERIFY_ALTERNATES: ${FERRULATCH_VERIFY_ALTERNATES:-}
-      FERRULATCH_RESET_ALTERNATES: ${FERRULATCH_RESET_ALTERNATES:-}
-      FERRULATCH_KEY: ${FERRULATCH_KEY:?Run ferrulatch init}
-      FERRULATCH_MAIL_KEY: ${FERRULATCH_MAIL_KEY:?Initialize a mail key before startup}
+      AUTHROOK_VERIFY_PATH: ${AUTHROOK_VERIFY_PATH-/verify-email}
+      AUTHROOK_RESET_PATH: ${AUTHROOK_RESET_PATH-/reset-password}
+      AUTHROOK_VERIFY_ALTERNATES: ${AUTHROOK_VERIFY_ALTERNATES:-}
+      AUTHROOK_RESET_ALTERNATES: ${AUTHROOK_RESET_ALTERNATES:-}
+      AUTHROOK_KEY: ${AUTHROOK_KEY:?Run authrook init}
+      AUTHROOK_MAIL_KEY: ${AUTHROOK_MAIL_KEY:?Initialize a mail key before startup}
     depends_on:
       migrate: {condition: service_completed_successfully}
   worker:
@@ -50,12 +49,11 @@ services:
     environment:
       DATABASE_URL: *url
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Missing origin}
-      FERRULATCH_MAIL_KEY: ${FERRULATCH_MAIL_KEY:?Initialize a mail key before startup}
-      FERRULATCH_COOKIE_PROFILE: ${FERRULATCH_COOKIE_PROFILE-ferrulatch}
-      FERRULATCH_VERIFY_PATH: ${FERRULATCH_VERIFY_PATH:?Missing verification path}
-      FERRULATCH_RESET_PATH: ${FERRULATCH_RESET_PATH:?Missing reset path}
-      FERRULATCH_VERIFY_ALTERNATES: ${FERRULATCH_VERIFY_ALTERNATES:-}
-      FERRULATCH_RESET_ALTERNATES: ${FERRULATCH_RESET_ALTERNATES:-}
+      AUTHROOK_MAIL_KEY: ${AUTHROOK_MAIL_KEY:?Initialize a mail key before startup}
+      AUTHROOK_VERIFY_PATH: ${AUTHROOK_VERIFY_PATH:?Missing verification path}
+      AUTHROOK_RESET_PATH: ${AUTHROOK_RESET_PATH:?Missing reset path}
+      AUTHROOK_VERIFY_ALTERNATES: ${AUTHROOK_VERIFY_ALTERNATES:-}
+      AUTHROOK_RESET_ALTERNATES: ${AUTHROOK_RESET_ALTERNATES:-}
       SMTP_TEST_TO: studio-probe@example.test
       SMTP_MODE: capture
       SMTP_FROM: accounts@example.test

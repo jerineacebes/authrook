@@ -1,16 +1,16 @@
-// Run from the source checkout. Never point this project at the published alpha.
+// Run from the source checkout. Always build the project image from the same source.
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
 import { discover, config, path, read } from '../packages/cli/project.js';
 
 discover();
-const image='ferrulatch:dev';
+const image='authrook:dev';
 function run(command,args) {
   const result=spawnSync(command,args,{stdio:'inherit'});
   if(result.status!==0) process.exit(result.status??1);
 }
-if(existsSync(path('.env')) && config(read('.env')).FERRULATCH_IMAGE!==image) {
+if(existsSync(path('.env')) && config(read('.env')).AUTHROOK_IMAGE!==image) {
   console.error('Another CLI project exists here. Use its own start command or run dev in a clean checkout.');
   process.exit(1);
 }

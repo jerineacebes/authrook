@@ -46,12 +46,12 @@ impl Pages {
             }
         };
         let mut pages = Self::new(
-            read("FERRULATCH_VERIFY_PATH", "/verify-email")?,
-            read("FERRULATCH_RESET_PATH", "/reset-password")?,
+            read("AUTHROOK_VERIFY_PATH", "/verify-email")?,
+            read("AUTHROOK_RESET_PATH", "/reset-password")?,
         )?;
         for (kind, name) in [
-            ("signup", "FERRULATCH_VERIFY_ALTERNATES"),
-            ("reset", "FERRULATCH_RESET_ALTERNATES"),
+            ("signup", "AUTHROOK_VERIFY_ALTERNATES"),
+            ("reset", "AUTHROOK_RESET_ALTERNATES"),
         ] {
             let list = match setting(name)? {
                 Some(s) => s,

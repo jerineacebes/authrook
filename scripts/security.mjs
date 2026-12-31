@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const scanner='aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36';
-const image=process.env.TEST_IMAGE||'ferrulatch:local';
-const work=mkdtempSync(join(tmpdir(),'fl-scan-'));
-const cache='ferrulatch-trivy-data';
+const image=process.env.TEST_IMAGE||'authrook:local';
+const work=mkdtempSync(join(tmpdir(),'ar-scan-'));
+const cache='authrook-trivy-data';
 const source=join(work,'source');
 const mounts=['-v',cache+':/root/.cache/trivy'];
 function run(...args) {
@@ -24,7 +24,7 @@ mkdirSync('evidence',{recursive:true});
 try {
   result.imageId=run('image','inspect','--format','{{.Id}}',image).trim();
   const files=execFileSync('git',['ls-files','-co','--exclude-standard','-z'],{encoding:'utf8'}).split('\0');
-  for(const file of files.filter(f=>f && !/(^|\/)\.(authrook|ferrulatch)(\/|$)/.test(f) && /^(?:src\/|migrations\/|deploy\/production\/|packages\/|scripts\/|tests\/|\.github\/|Cargo\.|package(-lock)?\.json|Dockerfile|compose\.yaml|init\.mjs)/.test(f))) {
+  for(const file of files.filter(f=>f && !/(^|\/)\.authrook(\/|$)/.test(f) && /^(?:brand\/|src\/|migrations\/|deploy\/production\/|packages\/|scripts\/|tests\/|\.github\/|Cargo\.|package(-lock)?\.json|Dockerfile|compose\.yaml|init\.mjs)/.test(f))) {
     if(!lstatSync(file,{throwIfNoEntry:false})?.isFile()) continue;
     const target=join(source,file);
     mkdirSync(join(target,'..'),{recursive:true});

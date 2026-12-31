@@ -1,24 +1,23 @@
 //! Private Studio listener. Never merge these routes into the application router.
 use super::*;
 use crate::http::{Payload, session_cookie};
-use axum::{extract::DefaultBodyLimit, http::header};
-use ferrulatch::{
+use authrook::{
     digest,
     studio::{self, Authenticator},
     token,
 };
+use axum::{extract::DefaultBodyLimit, http::header};
 use serde::Deserialize;
 use std::sync::Arc;
 
 mod dashboard;
 mod management;
 
-const COOKIE: &str = "__Host-ferrulatch-admin=";
+const COOKIE: &str = "__Host-authrook-admin=";
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 type Reply = Result<Response, Failure>;
 
 struct Admin {
-    prefix: &'static str,
     db: Db,
     origin: String,
     project: String,
@@ -80,7 +79,7 @@ pub async fn serve(db: Db, production: bool) -> anyhow::Result<()> {
     } else {
         local_origins(&project, &origin)?;
     }
-    let factor = Authenticator::load(&deployment::secret("FERRULATCH_ADMIN_KEY")?)?;
+    let factor = Authenticator::load(&deployment::secret("AUTHROOK_ADMIN_KEY")?)?;
     let (id, sealed): (Uuid, Option<Vec<u8>>) =
         sqlx::query_as("select id,sealed from studio.owner where singleton")
             .fetch_one(&db)
@@ -89,11 +88,6 @@ pub async fn serve(db: Db, production: bool) -> anyhow::Result<()> {
         factor.check(id, &sealed, "", -1)?;
     }
     let state = Arc::new(Admin {
-        prefix: if deployment::authrook_cookies()? {
-            "__Host-authrook-admin="
-        } else {
-            COOKIE
-        },
         db,
         origin,
         project,
@@ -377,14 +371,14 @@ async fn replace_codes(tx: &mut Tx<'_>) -> Result<Vec<String>, Failure> {
     Ok(codes)
 }
 
-fn cookie(h: &HeaderMap, prefix: &str) -> Result<String, Failure> {
-    session_cookie(h, prefix)?.ok_or(Failure::SignInRequired)
+fn cookie(h: &HeaderMap) -> Result<String, Failure> {
+    session_cookie(h, COOKIE)?.ok_or(Failure::SignInRequired)
 }
 
-fn reply(prefix: &str, value: &str, data: Value) -> Response {
+fn reply(value: &str, data: Value) -> Response {
     let age = if value.is_empty() { 0 } else { 1800 };
     let header =
-        format!("{prefix}{value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age={age}");
+        format!("{COOKIE}{value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age={age}");
     ([(header::SET_COOKIE, header)], Json(json!({"data":data}))).into_response()
 }
 
@@ -400,13 +394,12 @@ pub(crate) struct Owner {
 
 // Call within the transaction that performs the privileged action. Hold the
 // owner lock through commit so concurrent recovery/revocation serializes with it.
-async fn authorize(
-    prefix: &str,
+pub(crate) async fn authorize(
     tx: &mut Tx<'_>,
     h: &HeaderMap,
     access: Access,
 ) -> Result<Owner, Failure> {
-    let hash = cookie(h, prefix)?;
+    let hash = cookie(h)?;
     let id = lock(tx).await?;
     let (recent,remaining):(bool,i32)=sqlx::query_as("update studio.sessions s set seen=clock_timestamp()
         from studio.owner o where s.digest=$1 and s.epoch=o.epoch and o.phc is not null and not o.recovering
@@ -440,7 +433,7 @@ async fn reauthenticate(
     h: HeaderMap,
     Payload(input): Payload<Credentials>,
 ) -> Reply {
-    cookie(&h, admin.prefix)?;
+    cookie(&h)?;
     sign_in(&admin, input, Some(h)).await
 }
 
@@ -449,7 +442,7 @@ async fn regenerate(
     h: HeaderMap,
     Payload(input): Payload<Credentials>,
 ) -> ApiResult {
-    cookie(&h, admin.prefix)?;
+    cookie(&h)?;
     let (mut tx, _, _) = verify_credentials(&admin, input, Some(&h)).await?;
     let codes = replace_codes(&mut tx).await?;
     sqlx::query("delete from studio.tickets")
@@ -475,9 +468,7 @@ async fn verify_credentials(
     }
     let mut tx = admin.db.begin().await?;
     let id = if let Some(h) = previous {
-        authorize(admin.prefix, &mut tx, h, Access::Session)
-            .await?
-            .id
+        authorize(&mut tx, h, Access::Session).await?.id
     } else {
         lock(&mut tx).await?
     };
@@ -504,10 +495,7 @@ async fn verify_credentials(
 
 async fn sign_in(admin: &Admin, input: Credentials, previous: Option<HeaderMap>) -> Reply {
     let (mut tx, id, epoch) = verify_credentials(admin, input, previous.as_ref()).await?;
-    let old = previous
-        .as_ref()
-        .map(|h| cookie(h, admin.prefix))
-        .transpose()?;
+    let old = previous.as_ref().map(cookie).transpose()?;
     sqlx::query("delete from studio.sessions where digest=$1 or issued<=now()-interval '30 minutes' or seen<=now()-interval '10 minutes'")
         .bind(old).execute(&mut *tx).await?;
     let value = token();
@@ -526,16 +514,12 @@ async fn sign_in(admin: &Admin, input: Credentials, previous: Option<HeaderMap>)
     )
     .await?;
     tx.commit().await?;
-    Ok(reply(
-        admin.prefix,
-        &value,
-        json!({"id":id,"role":"owner","recent":true}),
-    ))
+    Ok(reply(&value, json!({"id":id,"role":"owner","recent":true})))
 }
 
 async fn me(State(admin): State<Arc<Admin>>, h: HeaderMap) -> ApiResult {
     let mut tx = admin.db.begin().await?;
-    let owner = authorize(admin.prefix, &mut tx, &h, Access::Session).await?;
+    let owner = authorize(&mut tx, &h, Access::Session).await?;
     tx.commit().await?;
     Ok(Json(
         json!({"data":{"id":owner.id,"role":"owner","recent":owner.recent,"project":admin.project,"expiresIn":owner.remaining}}),
@@ -544,19 +528,19 @@ async fn me(State(admin): State<Arc<Admin>>, h: HeaderMap) -> ApiResult {
 
 async fn logout(State(admin): State<Arc<Admin>>, h: HeaderMap) -> Reply {
     let mut tx = admin.db.begin().await?;
-    authorize(admin.prefix, &mut tx, &h, Access::Session).await?;
+    authorize(&mut tx, &h, Access::Session).await?;
     sqlx::query("delete from studio.sessions where digest=$1")
-        .bind(cookie(&h, admin.prefix)?)
+        .bind(cookie(&h)?)
         .execute(&mut *tx)
         .await?;
     audit(&mut tx, "admin_logout").await?;
     tx.commit().await?;
-    Ok(reply(admin.prefix, "", json!(true)))
+    Ok(reply("", json!(true)))
 }
 
 async fn revoke_all(State(admin): State<Arc<Admin>>, h: HeaderMap) -> Reply {
     let mut tx = admin.db.begin().await?;
-    authorize(admin.prefix, &mut tx, &h, Access::Recent).await?;
+    authorize(&mut tx, &h, Access::Recent).await?;
     sqlx::query("update studio.owner set epoch=epoch+1")
         .execute(&mut *tx)
         .await?;
@@ -565,7 +549,7 @@ async fn revoke_all(State(admin): State<Arc<Admin>>, h: HeaderMap) -> Reply {
         .await?;
     audit(&mut tx, "admin_logout_all").await?;
     tx.commit().await?;
-    Ok(reply(admin.prefix, "", json!(true)))
+    Ok(reply("", json!(true)))
 }
 
 #[cfg(test)]
@@ -580,7 +564,6 @@ mod tests {
     async fn exercise(db: &Db) -> anyhow::Result<()> {
         sqlx::migrate!().run(db).await?;
         let admin = Arc::new(Admin {
-            prefix: COOKIE,
             db: db.clone(),
             origin: "https://studio.example.test".into(),
             project: "https://example.test".into(),
@@ -631,9 +614,8 @@ mod tests {
             .execute(&mut *revoke)
             .await?;
         let mut request = db.begin().await?;
-        let (access, commit) = tokio::join!(
-            authorize(COOKIE, &mut request, &headers, Access::Recent),
-            async {
+        let (access, commit) =
+            tokio::join!(authorize(&mut request, &headers, Access::Recent), async {
                 while !sqlx::query_scalar::<_, bool>(
                     "select exists(select from pg_locks where not granted and
                 pg_backend_pid()=any(pg_blocking_pids(pid)))",
@@ -644,8 +626,7 @@ mod tests {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
                 revoke.commit().await
-            }
-        );
+            });
         commit?;
         assert!(matches!(access, Err(Failure::SignInRequired)));
         request.rollback().await?;
@@ -731,6 +712,6 @@ mod tests {
             header::COOKIE,
             format!("{COOKIE}{}", token()).parse().unwrap(),
         );
-        assert!(cookie(&h, COOKIE).is_err());
+        assert!(cookie(&h).is_err());
     }
 }

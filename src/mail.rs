@@ -39,9 +39,9 @@ impl Sender {
     }
 }
 
-// A retry of a pre-upgrade job must use the original Message-ID.
+// Retries of the same job share a stable Message-ID.
 fn message_id(id: impl std::fmt::Display) -> String {
-    format!("<{id}@ferrulatch.invalid>")
+    format!("<{id}@authrook.invalid>")
 }
 
 const MAX_ATTEMPTS: i32 = 8;
@@ -53,7 +53,7 @@ pub struct MailKeys {
 
 impl MailKeys {
     pub fn load(production: bool) -> Result<Self> {
-        let value = deployment::secret("FERRULATCH_MAIL_KEY")?;
+        let value = deployment::secret("AUTHROOK_MAIL_KEY")?;
         Self::parse(&value, production)
     }
 
@@ -72,7 +72,7 @@ impl MailKeys {
                 !production || key.iter().any(|b| *b != key[0]),
                 "Replace the test mail key"
             );
-            let id = ferrulatch::digest(encoded);
+            let id = authrook::digest(encoded);
             let cipher =
                 UnboundKey::new(&AES_256_GCM, &key).map_err(|_| anyhow!("Invalid mail key"))?;
             ensure!(
@@ -88,7 +88,7 @@ impl MailKeys {
     }
 
     fn seal(&self, aad: &[u8], mut data: Vec<u8>) -> Result<Vec<u8>> {
-        let nonce = ferrulatch::random::<12>();
+        let nonce = authrook::random::<12>();
         self.keys[&self.active]
             .seal_in_place_append_tag(
                 Nonce::assume_unique_for_key(nonce),
@@ -102,7 +102,7 @@ impl MailKeys {
 
 fn binding(id: Uuid, kind: &str, digest: &str, origin: &str) -> String {
     // Existing encrypted envelopes authenticate this exact domain and field order.
-    format!("FerruLatch:mail:v1:{id}:{kind}:{digest}:{origin}")
+    format!("AuthRook:mail:v1:{id}:{kind}:{digest}:{origin}")
 }
 
 pub async fn enqueue(
@@ -127,9 +127,9 @@ async fn enqueue_in(
     email: &str,
     kind: &str,
 ) -> Result<()> {
-    if let Some(token) = ferrulatch::issue_link(tx, email, kind).await? {
-        let id = Uuid::from_bytes(ferrulatch::random());
-        let digest = ferrulatch::digest(&token);
+    if let Some(token) = authrook::issue_link(tx, email, kind).await? {
+        let id = Uuid::from_bytes(authrook::random());
+        let digest = authrook::digest(&token);
         let (path, template) = templates::read(tx, pages, kind).await?;
         let data = serde_json::to_vec(&(email, token, path, template))?;
         let sealed = keys.seal(binding(id, kind, &digest, origin).as_bytes(), data)?;
@@ -228,7 +228,7 @@ pub async fn notify(
     email: &str,
     notice: Notice,
 ) -> Result<()> {
-    let id = Uuid::from_bytes(ferrulatch::random());
+    let id = Uuid::from_bytes(authrook::random());
     let keys = &config().mail;
     let aad = binding(id, "security", "", &config().origin);
     let sealed = keys.seal(aad.as_bytes(), serde_json::to_vec(&(email, notice))?)?;
@@ -256,7 +256,7 @@ struct Job {
 }
 
 async fn claim(db: &Db, keys: &MailKeys) -> Result<Option<Job>> {
-    let lease = Uuid::from_bytes(ferrulatch::random());
+    let lease = Uuid::from_bytes(authrook::random());
     let versions: Vec<_> = keys.keys.keys().cloned().collect();
     let row: Option<(Uuid, String, String, String, Vec<u8>, i32)> = sqlx::query_as(
         "with due as (
@@ -284,14 +284,6 @@ async fn claim(db: &Db, keys: &MailKeys) -> Result<Option<Job>> {
     }))
 }
 
-// Pre-upgrade jobs carry only the three original fields.
-#[derive(serde::Deserialize)]
-#[serde(untagged)]
-enum LinkJob {
-    Current(String, String, String, templates::Template),
-    Original(String, String, String),
-}
-
 impl Job {
     fn message(&mut self, keys: &MailKeys, origin: &str, from: Mailbox) -> Result<Message> {
         let aad = binding(self.id, &self.kind, &self.digest, origin);
@@ -315,27 +307,13 @@ impl Job {
                 ),
             )
         } else {
-            let (email, token, path, template) = match serde_json::from_slice(plain)? {
-                LinkJob::Original(email, token, path) => (email, token, path, None),
-                LinkJob::Current(email, token, path, template) => {
-                    (email, token, path, Some(template))
-                }
-            };
-            ensure!(ferrulatch::digest(&token) == self.digest, "Invalid link");
+            let (email, token, path, template): (String, String, String, templates::Template) =
+                serde_json::from_slice(plain)?;
+            ensure!(authrook::digest(&token) == self.digest, "Invalid link");
             pages::validate_path(&path)?;
             let link = format!("{origin}{path}#{token}");
-            if let Some(template) = template {
-                let body = template.render(&link)?;
-                (email, template.subject, body)
-            } else {
-                (
-                    email,
-                    "Set your password".to_owned(),
-                    format!(
-                        "Use this link to set your password. It expires 15 minutes after your request. If you did not request this, ignore this message.\n\n{link}"
-                    ),
-                )
-            }
+            let body = template.render(&link)?;
+            (email, template.subject, body)
         };
         Ok(Message::builder()
             .from(from)
@@ -363,7 +341,7 @@ impl Job {
     // late SMTP responses cannot overwrite a subsequent attempt.
     async fn finish(&self, db: &Db, outcome: Option<&str>) -> Result<()> {
         let delay =
-            (5 << (self.attempts - 1).clamp(0, 6)) + i32::from(ferrulatch::random::<1>()[0] % 5);
+            (5 << (self.attempts - 1).clamp(0, 6)) + i32::from(authrook::random::<1>()[0] % 5);
         sqlx::query(
             "with decision as (
                 select id,coalesce($3::text,
@@ -601,16 +579,24 @@ mod tests {
     }
 
     #[test]
-    fn original_envelopes_still_render() -> Result<()> {
-        let keys = MailKeys::parse(&ferrulatch::token(), true)?;
-        let id = Uuid::from_bytes(ferrulatch::random());
-        let token = ferrulatch::token();
+    fn encrypted_links_use_the_job_domain_and_stable_message_id() -> Result<()> {
+        let keys = MailKeys::parse(&authrook::token(), true)?;
+        let id = Uuid::from_bytes(authrook::random());
+        let token = authrook::token();
         let origin = "https://example.test";
-        let digest = ferrulatch::digest(&token);
-        let plain = serde_json::to_vec(&("legacy@example.test", &token, "/old"))?;
-        let historical = format!("FerruLatch:mail:v1:{id}:reset:{digest}:{origin}");
-        let sealed = keys.seal(historical.as_bytes(), plain)?;
-        assert_eq!(message_id(id), format!("<{id}@ferrulatch.invalid>"));
+        let digest = authrook::digest(&token);
+        let plain = serde_json::to_vec(&(
+            "recipient@example.test",
+            &token,
+            "/reset",
+            templates::Template {
+                subject: "Account reset".into(),
+                body: "Reset your password\n\n{{link}}".into(),
+            },
+        ))?;
+        let expected_binding = format!("AuthRook:mail:v1:{id}:reset:{digest}:{origin}");
+        let sealed = keys.seal(expected_binding.as_bytes(), plain)?;
+        assert_eq!(message_id(id), format!("<{id}@authrook.invalid>"));
         let mut job = Job {
             id,
             lease: id,
@@ -626,7 +612,7 @@ mod tests {
 
     #[test]
     fn key_validation_rejects_invalid_and_duplicate_keys() {
-        let key = ferrulatch::token();
+        let key = authrook::token();
         for bad in [
             String::new(),
             format!("{key},{key}"),
@@ -645,13 +631,13 @@ mod tests {
             .connect(&var("TEST_DATABASE_URL")?)
             .await?;
         sqlx::migrate!().run(&db).await?;
-        let old = ferrulatch::token();
-        let new = ferrulatch::token();
+        let old = authrook::token();
+        let new = authrook::token();
         let previous = MailKeys::parse(&old, true)?;
         let current = MailKeys::parse(&new, true)?;
         let both = MailKeys::parse(&format!("{new},{old}"), true)?;
         let origin = "http://localhost:8080";
-        let email = format!("{}@example.test", ferrulatch::token().to_lowercase());
+        let email = format!("{}@example.test", authrook::token().to_lowercase());
         enqueue(
             &db,
             &previous,

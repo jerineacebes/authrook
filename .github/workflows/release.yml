@@ -49,16 +49,20 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          if [[ "${GITHUB_REPOSITORY,,}" != jerineacebes/authrook ]]; then
+            echo 'Verify the AuthRook publishing repository before releasing.'
+            exit 1
+          fi
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           sha256sum -c TESTED_SHA256SUMS
           docker load -i image.tar.gz
-          node ../scripts/check-image.mjs ferrulatch:local qualification.json
+          node ../scripts/check-image.mjs authrook:local qualification.json
           cp ../long-run/dist/qualification.json extended.json
-          node ../scripts/check-image.mjs ferrulatch:local extended.json
+          node ../scripts/check-image.mjs authrook:local extended.json
           node -e "if(require('./extended.json').qualification.profile!=='full') process.exit(1)"
           candidate="$image:candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          docker tag ferrulatch:local "$candidate"
+          docker tag authrook:local "$candidate"
           docker push "$candidate" | tee push.log
           digest=$(sed -nE 's/^.*digest: (sha256:[0-9a-f]{64}).*/\1/p' push.log | tail -1)
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
@@ -101,7 +105,7 @@ jobs:
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             promote "$version"
             gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" \
-              --title "FerruLatch $version" --notes "Docker: $image:$version. Matching CLI, SDK and deployment archives are attached. See README for installation." ./*.tgz SHA256SUMS IMAGE qualification.json extended.json components.cdx.json
+              --title "AuthRook $version" --notes "Docker: $image:$version. Matching CLI, SDK and deployment archives are attached. See README for installation." ./*.tgz SHA256SUMS IMAGE qualification.json extended.json components.cdx.json
           fi
           gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/download"
           cmp SHA256SUMS "$RUNNER_TEMP/download/SHA256SUMS"

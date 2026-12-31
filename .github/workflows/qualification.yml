@@ -12,7 +12,7 @@ concurrency:
 jobs:
   full:
     if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && vars.QUALIFY_RPS != '')
-    runs-on: [self-hosted, linux, x64, ferrulatch-qualification]
+    runs-on: [self-hosted, linux, x64, authrook-qualification]
     environment: synthetic-qualification
     timeout-minutes: 1680
     env:
@@ -38,13 +38,13 @@ jobs:
           set -euo pipefail
           sha256sum -c TESTED_SHA256SUMS
           docker load -i image.tar.gz
-          node ../scripts/check-image.mjs ferrulatch:local qualification.json
+          node ../scripts/check-image.mjs authrook:local qualification.json
       - name: Build scheduled candidate
         if: "!startsWith(github.ref, 'refs/tags/v')"
         run: |
           npm ci --ignore-scripts
           npm run packaging
-          docker build -t ferrulatch:local .
+          docker build -t authrook:local .
       - run: node tests/qualification/run.mjs --full
       - run: node scripts/security.mjs
       - run: node scripts/evidence.mjs --full

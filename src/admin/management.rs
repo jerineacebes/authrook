@@ -22,9 +22,9 @@ pub(super) fn routes() -> Router<Arc<Admin>> {
 }
 
 async fn begin(admin: &Admin, h: &HeaderMap, access: Access) -> Result<Tx<'static>, Failure> {
-    cookie(h, admin.prefix)?;
+    cookie(h)?;
     let mut tx = admin.db.begin().await?;
-    authorize(admin.prefix, &mut tx, h, access).await?;
+    authorize(&mut tx, h, access).await?;
     Ok(tx)
 }
 

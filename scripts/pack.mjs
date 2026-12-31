@@ -12,7 +12,7 @@ for (const dir of ['cli', 'client', 'server']) {
   const cwd = resolve('packages', dir);
   const manifest = JSON.parse(readFileSync(resolve(cwd, 'package.json')));
   assert.equal(manifest.version, version);
-  assert.equal(manifest.name, dir === 'cli' ? 'ferrulatch' : '@ferrulatch/' + dir);
+  assert.equal(manifest.name, dir === 'cli' ? 'authrook' : '@authrook/' + dir);
   const licenses = ['LICENSE-APACHE', 'LICENSE-MIT'];
   const copies = [];
   try {
@@ -20,6 +20,11 @@ for (const dir of ['cli', 'client', 'server']) {
       const sdk=resolve(cwd,'local/sdk.mjs');
       copyFileSync('packages/client/index.js',sdk,1);
       copies.push(sdk);
+      for(const name of ['authrook-black.svg','favicon.svg']) {
+        const dest=resolve(cwd,'local',name);
+        copyFileSync(resolve('brand',name),dest,1);
+        copies.push(dest);
+      }
     }
     for (const file of licenses) {
       const dest = resolve(cwd, file);
@@ -30,7 +35,7 @@ for (const dir of ['cli', 'client', 'server']) {
       { cwd, stdio: 'inherit' });
     const archive=resolve(out,manifest.name.replace(/^@/,'').replace('/','-')+'-'+version+'.tgz');
     const entries=execFileSync('tar',['-tzf',archive],{encoding:'utf8'});
-    assert.doesNotMatch(entries,/\/(?:\.authrook|\.ferrulatch|\.env)(?:\/|$)/m);
+    assert.doesNotMatch(entries,/\/(?:\.authrook|\.env)(?:\/|$)/m);
   } finally {
     for (const file of copies) rmSync(file);
   }
@@ -39,16 +44,16 @@ for (const dir of ['cli', 'client', 'server']) {
 // Ship an explicit list. Never archive a working deployment, local overrides,
 // secrets, or an entire checkout. Preserve paths used by the runbooks.
 const deployment=[
-  'compose.yaml','studio.yaml','nginx.conf','studio.conf','check-pages.mjs','compose.mjs',
+  'compose.yaml','studio.yaml','nginx.conf','studio.conf','check-pages.mjs',
   'bootstrap.sql','grants.sql','admin-role.sql','operator-role.sql','rotation-role.sql','worker-role.sql',
   'README.md','QUALIFICATION.md','STUDIO.md','MANAGEMENT.md','POLICIES.md','MAIL.md','ACCOUNTS.md','KEY_ROTATION.md',
 ].map(file=>'deploy/production/'+file);
-const archive=resolve(out,'ferrulatch-deployment-'+version+'.tgz');
+const archive=resolve(out,'authrook-deployment-'+version+'.tgz');
 const migrations=['auth','factor_keys','mail_outbox','mfa_grants','headless','account_lifecycle',
   'policies','studio','management','overview','email_settings','monitoring']
   .map((name,i)=>'migrations/'+String(i+1).padStart(4,'0')+'_'+name+'.sql');
-const files=['LICENSE-APACHE','LICENSE-MIT','PRODUCTION_READINESS.md','README.md','SECURITY.md',
-  'CONTRIBUTING.md','RELEASING.md','scripts/check-image.mjs','packages/cli/identity.js','packages/cli/README.md','packages/client/README.md','packages/server/README.md',...deployment,...migrations];
+const files=['brand/authrook-black.svg','brand/authrook-white.svg','LICENSE-APACHE','LICENSE-MIT','PRODUCTION_READINESS.md','README.md','SECURITY.md',
+  'CONTRIBUTING.md','RELEASING.md','scripts/check-image.mjs','packages/cli/README.md','packages/client/README.md','packages/server/README.md',...deployment,...migrations];
 execFileSync('tar',['-czf',archive,...files]);
 const entries=execFileSync('tar',['-tzf',archive],{encoding:'utf8'}).trim().split(/\r?\n/);
 assert.deepEqual(entries.sort(),files.sort());

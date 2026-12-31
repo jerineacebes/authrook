@@ -7,17 +7,17 @@ import { localStudio, demoSettings, installDemo } from './local.js';
 import { seed } from './samples.js';
 import { ensureImage, installStudio, stack } from './stack.js';
 import { recover, pending } from './journal.js';
-import { checkOverlay, isSchema12, prepareUpgrade, rollback, upgrade } from './upgrade.js';
+import { checkOverlay, prepareUpgrade, rollback, upgrade } from './upgrade.js';
 
-const help=`FerruLatch ${version} · project-local Docker Compose
-  ferrulatch init [--profile ferrulatch|authrook] [--port 8080] [--mail-port 8025] [--subnet 10.234.10.0/24] [application options]
-  ferrulatch start [--profile ferrulatch|authrook] [--studio] [--demo] [--samples] [--studio-port 9443] [--demo-port 3000]
-  ferrulatch samples | status | logs | migrate | stop
-  ferrulatch preflight | upgrade [application options] | rollback
-  ferrulatch studio enable [--port 9443] [--cert cert.pem --key key.pem]
-  ferrulatch studio disable | bootstrap | recovery | revoke
+const help=`AuthRook ${version} · project-local Docker Compose
+  authrook init [--port 8080] [--mail-port 8025] [--subnet 10.234.10.0/24] [application options]
+  authrook start [--studio] [--demo] [--samples] [--studio-port 9443] [--demo-port 3000]
+  authrook samples | status | logs | migrate | stop
+  authrook preflight | upgrade [application options] | rollback
+  authrook studio enable [--port 9443] [--cert cert.pem --key key.pem]
+  authrook studio disable | bootstrap | recovery | revoke
 Application options: --origin http://localhost:3000 --verify-path /verify-email --reset-path /reset-password --image <trusted-tag-or-digest>
-Back up the private project directory (.ferrulatch or .authrook) and the database before upgrading. Rollback never restores a database.`;
+Back up the private project directory (.authrook) and the database before upgrading. Rollback never restores a database.`;
 
 const options=['origin','verify-path','reset-path','image'];
 function flags(args,keys) {
@@ -25,10 +25,9 @@ function flags(args,keys) {
 }
 
 function startFlags(args) {
-  const keys=['profile','image','port','mail-port','studio-port','demo-port','subnet'];
+  const keys=['image','port','mail-port','studio-port','demo-port','subnet'];
   const values=parseArgs({args,options:Object.fromEntries([...keys.map(k=>[k,{type:'string'}]),
     ...['studio','demo','samples'].map(k=>[k,{type:'boolean'}])])}).values;
-  discover(values.profile);
   if(values.samples && !values.demo) throw Error('Use --samples together with --demo.');
   if(values['studio-port'] && !values.studio || values['demo-port'] && !values.demo)
     throw Error('Select --studio or --demo before choosing its port.');
@@ -43,13 +42,13 @@ function startFlags(args) {
 
 async function start(settings,c,values) {
   checkCurrent(settings,c);
-  if(values.image && values.image!==c.FERRULATCH_IMAGE || values.port && values.port!==c.AUTH_PORT ||
+  if(values.image && values.image!==c.AUTHROOK_IMAGE || values.port && values.port!==c.AUTH_PORT ||
      values['mail-port'] && values['mail-port']!==c.MAIL_PORT ||
      values.subnet && !read('compose.yaml').includes('subnet: '+values.subnet+'\n'))
     throw Error('Project settings differ. Use upgrade or a fresh directory.');
   if(values.demo) settings=demoSettings(settings,values['demo-port']);
   if(values.studio || c.STUDIO_ENABLED==='yes') {
-    ensureImage(c.FERRULATCH_IMAGE,c.FERRULATCH_COOKIE_PROFILE);
+    ensureImage(c.AUTHROOK_IMAGE);
     settings=localStudio(settings,{port:values['studio-port']});
     installStudio();
   }
@@ -79,7 +78,7 @@ async function manage(command,args,values) {
     if(action==='enable') {
       const values=flags(rest,['port','cert','key']);
       checkCurrent(settings,c);
-      ensureImage(c.FERRULATCH_IMAGE,c.FERRULATCH_COOKIE_PROFILE);
+      ensureImage(c.AUTHROOK_IMAGE);
       const next=localStudio(settings,values);
       const candidate=stack(config(next));
       if(enabled && (values.cert || values.port)) services.removeStudio();
@@ -87,7 +86,7 @@ async function manage(command,args,values) {
       if(c.DEMO_PORT) installDemo(config(next));
       write('.env',next);
       await candidate.start();
-      console.log('For a new owner run ferrulatch studio bootstrap in a private terminal.');
+      console.log('For a new owner run authrook studio bootstrap in a private terminal.');
       console.log('Keep the Studio TLS files and administrator key private.');
       return;
     }
@@ -116,11 +115,11 @@ async function manage(command,args,values) {
     case 'migrate':
       checkCurrent(settings,c);
       services.check();
-      ensureImage(c.FERRULATCH_IMAGE,c.FERRULATCH_COOKIE_PROFILE);
+      ensureImage(c.AUTHROOK_IMAGE);
       services.stop();
       services.db();
       services.migrate();
-      console.log('Migration complete. Run ferrulatch start to resume service.');
+      console.log('Migration complete. Run authrook start to resume service.');
       return;
     default: throw Error(help);
   }
@@ -129,9 +128,7 @@ async function manage(command,args,values) {
 function checkCurrent(settings,c) {
   const yaml=read('compose.yaml');
   checkOverlay(c);
-  if(prepareUpgrade(settings,yaml,asset('compose.yaml')).yaml!==yaml &&
-    !(isSchema12(yaml) && (c.FERRULATCH_COOKIE_PROFILE??'ferrulatch')==='ferrulatch'))
-    throw Error('Legacy Compose project. Run ferrulatch preflight and upgrade before starting or migrating.');
+  prepareUpgrade(settings,yaml,asset('compose.yaml'));
   validate(c);
 }
 
@@ -139,13 +136,13 @@ try {
   const [command='--help',...args]=process.argv.slice(2);
   if(command==='--version') console.log(version);
   else if(['help','--help','-h'].includes(command)) console.log(help);
-  else if(command==='init') initialize(flags(args,['profile','port','mail-port','subnet',...options]));
+  else if(command==='init') initialize(flags(args,['port','mail-port','subnet',...options]));
   else if(['start','stop','migrate','upgrade','rollback','studio','samples','status','logs','preflight'].includes(command)) {
     discover();
     if(pending() && !['start','upgrade','rollback'].includes(command))
       throw Error('An interrupted upgrade needs recovery. Run start first.');
     const values=command==='start'?startFlags(args):undefined;
-    if(!existsSync(path('.env'))) throw Error('Run ferrulatch init or start --studio first.');
+    if(!existsSync(path('.env'))) throw Error('Run authrook init or start --studio first.');
     try { writeFileSync(path('operation.lock'),String(process.pid),{flag:'wx',mode:0o600}); }
     catch(e) {
       if(e.code==='EEXIST') throw Error('Another operation holds the project operation.lock. Check that process before removing a stale lock.');

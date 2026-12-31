@@ -4,9 +4,9 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
 const secret = () => randomBytes(32).toString('base64url');
-const env = {...process.env,TEST_IMAGE:process.env.TEST_IMAGE || 'ferrulatch:local',
+const env = {...process.env,TEST_IMAGE:process.env.TEST_IMAGE || 'authrook:local',
   TEST_VERIFY_PATH:'/account/activate',TEST_MAIL_KEY:secret(),TEST_MFA_KEY:secret(),TEST_SUBNET:'10.244.'+randomInt(1,255)+'.0/24'};
-const project = 'flmail'+randomBytes(5).toString('hex');
+const project = 'armail'+randomBytes(5).toString('hex');
 function run(...args) {
   const r=spawnSync('docker',['compose','-f','tests/mail/compose.yaml','-p',project,...args],
     {encoding:'utf8',timeout:120000,env});
@@ -135,7 +135,7 @@ try {
   send('duplicate','200','verify');
   send('duplicate','400','verify');
   assert.equal(has('sealed is not null or link_digest is not null'),false);
-  const report = run('exec','-T','--index','1','worker','ferrulatch','mail-status');
+  const report = run('exec','-T','--index','1','worker','authrook','mail-status');
   assert.match(report,/state=permanent jobs=1/);
   assert.match(report,/state=accepted jobs=2/);
   assert.ok(!report.includes('@example.test'));

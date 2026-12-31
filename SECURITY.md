@@ -1,14 +1,14 @@
 # Security policy
 
-Only the current main branch receives fixes during the alpha. FerruLatch has not undergone an independent security audit. Use synthetic identities and a disposable database when evaluating it.
+Only the current main branch receives fixes during the alpha. AuthRook has not undergone an independent security audit. Use synthetic identities and a disposable database when evaluating it.
 
 ## Report a vulnerability
 
-Use [private vulnerability reporting](https://github.com/jerineacebes/ferrulatch/security/advisories/new). Include the commit, affected route, expected behavior and a minimal reproduction with synthetic data. Please keep security details out of public issues. Never send passwords, session cookies, MFA material, email links, database dumps or environment files. Test only systems you control.
+Use [private vulnerability reporting](https://github.com/jerineacebes/authrook/security/advisories/new). Include the commit, affected route, expected behavior and a minimal reproduction with synthetic data. Please keep security details out of public issues. Never send passwords, session cookies, MFA material, email links, database dumps or environment files. Test only systems you control.
 
 ## Operational boundaries
 
-- Each deployment trusts one exact public origin. Keep the HTTP listener private behind a TLS proxy. Forward the original Origin unchanged. Enforce request timeouts, size limits and client IP limits at that edge. The [reference proxy](deploy/production/README.md) must see the actual client socket IP. FerruLatch ignores forwarding headers and applies PEER_POST_LIMIT to the proxy address.
+- Each deployment trusts one exact public origin. Keep the HTTP listener private behind a TLS proxy. Forward the original Origin unchanged. Enforce request timeouts, size limits and client IP limits at that edge. The [reference proxy](deploy/production/README.md) must see the actual client socket IP. AuthRook ignores forwarding headers and applies PEER_POST_LIMIT to the proxy address.
 - Restrict the service, database and email system to one project. The sample Compose database user can run migrations. Use separate migration and least-privilege runtime credentials outside the demo. Require verified TLS for remote database connections.
 - Use a private random 32-byte key for each installation. Protect it separately from encrypted backups and rehearse restoration. Follow the [key rotation runbook](deploy/production/KEY_ROTATION.md) before changing keys. Keep retired versions for the lifetime of their backups. Suspected seed exposure requires secure re-enrollment. This alpha has no administrator recovery for lost factors. Password reset retains confirmed factors.
 - Mailpit grants access to account setup and recovery. Never publish its ports or use it with real identities. Use authenticated STARTTLS with a verified sender for external mail. The [outbox](deploy/production/MAIL.md) encrypts recipients and tokens with a dedicated mail key. Account and link records still contain email addresses. Protect database access and backups. Delivery can repeat after a crash. Retries reuse one single-use link.

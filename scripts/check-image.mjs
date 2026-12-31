@@ -12,10 +12,11 @@ export function verifyImage(actual,expected,commit) {
   assert.equal(actual.Architecture,'amd64');
   assert.deepEqual(actual.RootFS.Layers,expected.layers);
   assert.equal(actual.Config.User,'65532:65532');
-  assert.equal(actual.Config.Labels['io.ferrulatch.schema'],String(expected.schema));
-  assert.equal(actual.Config.Labels['io.ferrulatch.cli'],'1');
+  assert.equal(actual.Config.Labels['io.authrook.schema'],String(expected.schema));
+  assert.equal(actual.Config.Labels['io.authrook.cli'],'1');
+  assert.equal(actual.Config.Labels['org.opencontainers.image.source'],'https://github.com/jerineacebes/authrook');
   assert.deepEqual(actual.Config.Env,['PATH=/usr/local/bin']);
-  assert.deepEqual(actual.Config.Entrypoint,['ferrulatch']);
+  assert.deepEqual(actual.Config.Entrypoint,['authrook']);
   assert.deepEqual(actual.Config.Cmd,['serve']);
   if(commit) {
     assert.equal(expected.commit,commit);

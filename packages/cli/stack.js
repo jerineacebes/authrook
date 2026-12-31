@@ -9,12 +9,11 @@ import { asset, path, read, root, write } from './project.js';
 function docker(args,{input,show=false,optional=false,project}={}) {
   const env={...process.env};
   for(const key of Object.keys(env)) {
-    if(/^(COMPOSE_|FERRULATCH_|AUTHROOK_|STUDIO_|DEMO_PORT$|AUTH_PORT$|MAIL_PORT$|DB_PASSWORD$|PUBLIC_ORIGIN$)/i.test(key)) delete env[key];
+    if(/^(COMPOSE_|AUTHROOK_|STUDIO_|DEMO_PORT$|AUTH_PORT$|MAIL_PORT$|DB_PASSWORD$|PUBLIC_ORIGIN$)/i.test(key)) delete env[key];
   }
-  // Translate only validated interpolation keys. Never inherit either
-  // spelling from the calling shell or inject arbitrary project settings.
+  // Supply only validated project settings, including file-backed keys.
   for(const [name,value] of Object.entries(project??{}))
-    if(/^FERRULATCH_(IMAGE|KEY|ADMIN_KEY|MAIL_KEY|COOKIE_PROFILE|(VERIFY|RESET)_(PATH|ALTERNATES))$/.test(name))
+    if(/^AUTHROOK_(IMAGE|KEY|ADMIN_KEY|MAIL_KEY|(VERIFY|RESET)_(PATH|ALTERNATES))$/.test(name))
       env[name]=value;
   const r=spawnSync('docker',args,{cwd:root,env,encoding:'utf8',input,
     shell:false,stdio:show?'inherit':'pipe'});
@@ -36,13 +35,11 @@ export function imageId(image,required=true) {
 export function compatible(image) {
   const labels=docker(['image','inspect','--format','{{json .Config.Labels}}',image],{optional:true});
   const metadata=labels && JSON.parse(labels);
-  return metadata?.['io.ferrulatch.cli']==='1' && metadata['io.ferrulatch.schema']==='12';
+  return metadata?.['io.authrook.cli']==='1' && metadata['io.authrook.schema']==='12';
 }
 
-export function ensureImage(image,profile='ferrulatch') {
+export function ensureImage(image) {
   if(!imageId(image,false)) docker(['pull',image],{show:true});
-  if(profile==='authrook' && docker(['image','inspect','--format','{{index .Config.Labels "io.authrook.profiles"}}',image])!=='1')
-    throw Error('Image incompatible with AuthRook cookies. Select an image supporting this profile.');
   if(!compatible(image)) throw Error('Image incompatible with this CLI. Use a matching release or build the current source image.');
 }
 
@@ -52,7 +49,7 @@ export function stack(c,envFile='.env',template='compose.yaml',overlay='studio.y
   if(c.DEMO_PORT) args.push('-f',path('demo.yaml'));
   if(enabled) args.push('-f',path(overlay));
   const run=(commands,options)=>docker([...args,...commands],{...options,project:c});
-  const sql=input=>run(['exec','-T','db','psql','-XqAt','-v','ON_ERROR_STOP=1','-U','ferrulatch','-d','ferrulatch'],{input});
+  const sql=input=>run(['exec','-T','db','psql','-XqAt','-v','ON_ERROR_STOP=1','-U','authrook','-d','authrook'],{input});
   function storage(required=false) {
     const project=c.COMPOSE_PROJECT_NAME;
     const volume=project+'_database';
@@ -64,7 +61,7 @@ export function stack(c,envFile='.env',template='compose.yaml',overlay='studio.y
     const container=run(['ps','-aq','db']);
     if(container && docker(['inspect','--format','{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}',container])!==volume)
       throw Error('Unexpected database mount. Check the original project.');
-    const identity=JSON.stringify({project,volume,network:project+'_default',profile:c.FERRULATCH_COOKIE_PROFILE??'ferrulatch'});
+    const identity=JSON.stringify({project,volume,network:project+'_default'});
     if(recorded && recorded!==identity) throw Error('Project storage changed. Restore the original settings.');
     if(!recorded) write(name,identity);
   }
@@ -87,7 +84,7 @@ export function stack(c,envFile='.env',template='compose.yaml',overlay='studio.y
     removeStudio();
     db();
     if(operator('revoke')!=='revoked') throw Error('Studio revocation was not confirmed.');
-    sql('alter role ferrulatch_admin nologin;');
+    sql('alter role authrook_admin nologin;');
   }
   async function startStudio() {
     sql("\\set password '"+c.STUDIO_DB_PASSWORD+"'\n"+asset('studio.sql'));
@@ -95,17 +92,17 @@ export function stack(c,envFile='.env',template='compose.yaml',overlay='studio.y
     await waitFor('Studio',()=>probeStudio(c.STUDIO_PORT));
     const url='https://studio.localhost:'+c.STUDIO_PORT;
     console.log('Studio ready at '+url);
-    if(c.STUDIO_TLS==='self-signed') console.log('Self-signed TLS. Trust .ferrulatch/tls/cert.pem for this project before opening Studio.');
+    if(c.STUDIO_TLS==='self-signed') console.log('Self-signed TLS. Trust .authrook/tls/cert.pem for this project before opening Studio.');
     if(sql('select phc is null from studio.owner')==='t') {
       console.log('Set up the owner at '+url+'/setup');
       if(process.stdout.isTTY && sql('select not exists(select from studio.tickets where expires>now()) and not exists(select from studio.pending where expires>now())')==='t')
         console.log('Private setup ticket (10 minutes) '+operator('bootstrap'));
-      else console.log('Run ferrulatch studio bootstrap in a private terminal for a new ticket.');
+      else console.log('Run authrook studio bootstrap in a private terminal for a new ticket.');
     }
   }
   async function start({migrations=true}={}) {
     check();
-    ensureImage(c.FERRULATCH_IMAGE,c.FERRULATCH_COOKIE_PROFILE);
+    ensureImage(c.AUTHROOK_IMAGE);
     db();
     if(migrations) migrate();
     run(['up','-d','--wait','--no-deps','mail','auth','worker']);
@@ -152,7 +149,7 @@ async function waitFor(service,probe) {
     if(await probe().catch(()=>false)) return;
     await sleep(300);
   }
-  throw Error(service+' did not become ready. Check ferrulatch logs.');
+  throw Error(service+' did not become ready. Check authrook logs.');
 }
 
 function probeStudio(port) {

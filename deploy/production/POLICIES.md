@@ -54,7 +54,7 @@ New passwords use Argon2id v19, 19 MiB, two passes and one lane. Supported store
 Run the release image on the target host with the deployment resource limits. No secrets or database connection are required for this synthetic timing check.
 
 ~~~sh
-docker run --rm --network none --memory 512m "$FERRULATCH_IMAGE" benchmark-password
+docker run --rm --network none --memory 512m "$AUTHROOK_IMAGE" benchmark-password
 ~~~
 
 This reports the average over five hash and five verify operations. Separately measure peak memory, queue saturation and end-to-end sign-in latency under expected concurrency before launch. Each API replica permits four simultaneous password operations.

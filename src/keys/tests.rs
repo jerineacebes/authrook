@@ -48,21 +48,6 @@ fn configuration_and_ciphertext_are_bound_to_the_correct_version() {
     assert!(relabeled.decrypt(id, 3, &data).is_err());
 }
 
-// Reproduce the previous release's UUID-only authenticated data and wire format.
-fn legacy(key: &[u8; 32], id: Uuid, seed: &[u8; 20]) -> Vec<u8> {
-    let cipher = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).unwrap());
-    let nonce = random::<12>();
-    let mut buf = seed.to_vec();
-    cipher
-        .seal_in_place_append_tag(
-            Nonce::assume_unique_for_key(nonce),
-            Aad::from(id.as_bytes()),
-            &mut buf,
-        )
-        .unwrap();
-    [nonce.as_slice(), &buf].concat()
-}
-
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL with CREATEDB"]
 async fn migrate_resume_and_retire_keys() -> Result<()> {
@@ -85,7 +70,8 @@ async fn exercise(db: &PgPool) -> Result<()> {
     sqlx::raw_sql(include_str!("../../migrations/0001_auth.sql"))
         .execute(db)
         .await?;
-    let old = random::<32>();
+    let one = token();
+    let original = FactorKeys::parse(&one, true)?;
     let seed = random::<20>();
     let ids = [1, 2, 3, 4].map(Uuid::from_u128);
     for id in ids {
@@ -96,7 +82,7 @@ async fn exercise(db: &PgPool) -> Result<()> {
             .await?;
         sqlx::query("insert into auth.factors values($1,$2,42,$3)")
             .bind(id)
-            .bind(legacy(&old, id, &seed))
+            .bind(original.encrypt(id, 1, &seed)?)
             .bind(true)
             .execute(db)
             .await?;
@@ -115,7 +101,7 @@ async fn exercise(db: &PgPool) -> Result<()> {
         "insert into auth.factors(user_id,sealed,last_step,confirmed) values($1,$2,-1,false)",
     )
     .bind(pending)
-    .bind(legacy(&old, pending, &seed))
+    .bind(original.encrypt(pending, 1, &seed)?)
     .execute(db)
     .await?;
     for migration in [
@@ -126,9 +112,7 @@ async fn exercise(db: &PgPool) -> Result<()> {
     ] {
         sqlx::raw_sql(migration).execute(db).await?;
     }
-    let one = B64.encode(old);
     let two = token();
-    let original = FactorKeys::parse(&one, true)?;
     let wrong = FactorKeys::parse(&token(), true)?;
     let both = FactorKeys::parse(&ring(&[(1, &one), (2, &two)]), true)?;
     let next = FactorKeys::parse(&ring(&[(2, &two)]), true)?;
@@ -231,41 +215,37 @@ async fn exercise(db: &PgPool) -> Result<()> {
 }
 
 #[test]
-fn legacy_user_and_owner_records_are_readable() -> Result<()> {
+fn user_and_owner_records_use_distinct_domains() -> Result<()> {
     let key = token();
     let keys = FactorKeys::parse(&ring(&[(1, &key), (2, &token())]), true)?;
     let id = Uuid::from_bytes(random());
     let seed = random::<20>();
     // These expectations intentionally do not call the production binding helpers.
-    let legacy = keys.seal(1, id.as_bytes(), &seed)?;
-    assert_eq!(keys.decrypt(id, 1, &legacy)?, seed);
-    let mut aad = b"FerruLatch:TOTP:".to_vec();
+    let unbound = keys.seal(1, id.as_bytes(), &seed)?;
+    assert!(keys.decrypt(id, 1, &unbound).is_err());
+    let mut aad = b"AuthRook:TOTP:".to_vec();
     aad.extend_from_slice(&2_i32.to_be_bytes());
     aad.extend_from_slice(id.as_bytes());
     let versioned = keys.seal(2, &aad, &seed)?;
     assert_eq!(keys.decrypt(id, 2, &versioned)?, seed);
-    let check = keys.seal(2, &2_i32.to_be_bytes(), b"FerruLatch MFA key check")?;
+    let check = keys.seal(2, &2_i32.to_be_bytes(), b"AuthRook MFA key check")?;
     keys.check(2, &check)?;
 
     let owner = studio::Authenticator::load(&key)?;
     let pending = keys.seal(
         1,
-        format!("FerruLatch:Studio:pending:{id}:proof").as_bytes(),
+        format!("AuthRook:Studio:pending:{id}:proof").as_bytes(),
         &seed,
     )?;
     assert!(owner.confirm(id, "proof", &pending, "")?.is_none());
     assert!(owner.confirm(id, "wrong", &pending, "").is_err());
-    let active = keys.seal(
-        1,
-        format!("FerruLatch:Studio:active:{id}").as_bytes(),
-        &seed,
-    )?;
+    let active = keys.seal(1, format!("AuthRook:Studio:active:{id}").as_bytes(), &seed)?;
     assert!(owner.check(id, &active, "", -1)?.is_none());
     let (new_pending, _) = owner.begin(id, "proof")?;
     assert_eq!(
         keys.open(
             1,
-            format!("FerruLatch:Studio:pending:{id}:proof").as_bytes(),
+            format!("AuthRook:Studio:pending:{id}:proof").as_bytes(),
             &new_pending
         )?
         .len(),

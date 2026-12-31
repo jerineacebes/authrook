@@ -1,3 +1,4 @@
+use authrook::FactorKeys;
 use axum::{
     Json, Router,
     extract::{ConnectInfo, Request, State},
@@ -6,7 +7,6 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use ferrulatch::FactorKeys;
 use serde_json::{Value, json};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::{env::var, net::SocketAddr, sync::OnceLock, time::Duration};
@@ -68,19 +68,15 @@ fn load_config() -> anyhow::Result<Config> {
     let local = validate_origin(&origin)?;
     anyhow::ensure!(
         local != production,
-        "Development requires loopback. Set FERRULATCH_ENV=production for an external HTTPS origin"
+        "Development requires loopback. Set AUTHROOK_ENV=production for an external HTTPS origin"
     );
-    let cookie = match (
-        deployment::authrook_cookies()?,
-        origin.starts_with("https://"),
-    ) {
-        (true, true) => "__Host-authrook=",
-        (true, false) => "authrook=",
-        (false, true) => "__Host-ferrulatch=",
-        (false, false) => "ferrulatch=",
+    let cookie = if origin.starts_with("https://") {
+        "__Host-authrook="
+    } else {
+        "authrook="
     };
-    let mfa = deployment::secret("FERRULATCH_KEY")?;
-    let mail = deployment::secret("FERRULATCH_MAIL_KEY")?;
+    let mfa = deployment::secret("AUTHROOK_KEY")?;
+    let mail = deployment::secret("AUTHROOK_MAIL_KEY")?;
     Ok(Config {
         origin,
         pages: pages::Pages::load(production)?,
@@ -91,7 +87,7 @@ fn load_config() -> anyhow::Result<Config> {
     })
 }
 async fn ready(State(db): State<Db>) -> Result<&'static str, Failure> {
-    ferrulatch::policy(&db).await?;
+    authrook::policy(&db).await?;
     templates::check(&db, &config().pages).await?;
     sqlx::query("select id from auth.users limit 1")
         .execute(&db)
@@ -109,8 +105,7 @@ async fn protect(
         http::origin(req.headers())?;
         // Do not trust caller-supplied forwarding headers.
         if let Some(seconds) =
-            ferrulatch::retry_after(&db, "peer", &peer.ip().to_string(), config().peer_limit)
-                .await?
+            authrook::retry_after(&db, "peer", &peer.ip().to_string(), config().peer_limit).await?
         {
             return Err(Failure::RateLimited(seconds));
         }
@@ -207,9 +202,8 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> anyhow::Result<Comma
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cmd = command()?;
-    deployment::validate_aliases()?;
     if matches!(cmd, Command::BenchmarkPassword) {
-        return ferrulatch::benchmark_password().await;
+        return authrook::benchmark_password().await;
     }
     if matches!(cmd, Command::AccountHelp) {
         println!(
@@ -274,7 +268,7 @@ async fn main() -> anyhow::Result<()> {
         Command::MailStatus => return mail::status(&db).await,
         Command::Serve => config().keys.register(&db).await?,
         _ => {
-            let keys = FactorKeys::parse(&deployment::secret("FERRULATCH_KEY")?, production)?;
+            let keys = FactorKeys::parse(&deployment::secret("AUTHROOK_KEY")?, production)?;
             match cmd {
                 Command::Activate(id) => keys.activate(&db, id).await?,
                 Command::Verify => return keys.verify(&db).await,
@@ -310,7 +304,7 @@ async fn test_database(
 ) -> anyhow::Result<()> {
     let opts: sqlx::postgres::PgConnectOptions = var("TEST_DATABASE_URL")?.parse()?;
     let root = PgPool::connect_with(opts.clone()).await?;
-    let name = format!("test_{}", u64::from_be_bytes(ferrulatch::random()));
+    let name = format!("test_{}", u64::from_be_bytes(authrook::random()));
     sqlx::query(&format!("create database {name}"))
         .execute(&root)
         .await?;

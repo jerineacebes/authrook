@@ -1,4 +1,4 @@
-# @ferrulatch/client
+# @authrook/client
 
 Browser ESM library with TypeScript declarations. Proxy /api/auth/* under the application's origin. Configure PUBLIC_ORIGIN to match. Cookies stay in the browser.
 
@@ -7,7 +7,7 @@ Send a generic acknowledgment after `auth.signUp({ email })` or `auth.requestPas
 Run this handler once at entry to either page, before the router or analytics. Use the values configured for your deployment. The helper reads and clears the fragment, preserves the path, query and history state, and sends no request. It returns null for missing or malformed tokens. If clearing fails, stop before processing the proof.
 
 ~~~js
-import { createClient, takeEmailToken } from '@ferrulatch/client';
+import { createClient, takeEmailToken } from '@authrook/client';
 
 const auth = createClient();
 let token = takeEmailToken();
@@ -51,6 +51,6 @@ For subsequent sign-ins call `auth.signIn({ email, password })`. If the response
 - Call `regenerateRecoveryCodes({ password, code })` with a session and a fresh TOTP to replace all eight codes. This cancels a pending swap. Use it after a lost confirmation response if sign-in with the new authenticator succeeds.
 - `getUser()` returns null on HTTP 401. Use `listSessions()`, `revokeSession(id)`, `signOut()` and `signOutAll()` for session management.
 
-Use `AuthError.code` for [service error codes](https://github.com/jerineacebes/ferrulatch#authentication-failures). Errors without a service code use `request_failed`. On HTTP 429, `retryAfterSeconds` gives the numeric Retry-After delay when available. The client never automatically retries a POST.
+Use `AuthError.code` for [service error codes](https://github.com/jerineacebes/authrook#authentication-failures). Errors without a service code use `request_failed`. On HTTP 429, `retryAfterSeconds` gives the numeric Retry-After delay when available. The client never automatically retries a POST.
 
 Transport failures, timeouts and malformed success responses throw `AuthError` with status 503 and code `unavailable`. Keep protected content closed and offer a retry. The default timeout is 10 seconds. Set `timeoutMs` on `createClient` to override it.

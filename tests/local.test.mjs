@@ -93,10 +93,10 @@ test('invalid demo requests fail before project creation and samples are opt-in'
   for(const args of [['--samples'],['--demo','--demo-port','8080'],['--studio','--studio-port','8025'],
     ['--demo','--studio','--demo-port','9443'],['--demo','--demo-port','3000/attack']]) {
     assert.equal(cli('start',...args).status,1);
-    assert.ok(!existsSync(join(cwd,'.ferrulatch')));
+    assert.ok(!existsSync(join(cwd,'.authrook')));
   }
   assert.equal(cli('init','--origin','http://localhost:4200').status,0);
   assert.match(cli('samples').stderr,/demo/);
   assert.match(cli('start','--demo').stderr,/fresh project/);
-  assert.ok(!existsSync(join(cwd,'.ferrulatch','samples.json')));
+  assert.ok(!existsSync(join(cwd,'.authrook','samples.json')));
 });

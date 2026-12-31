@@ -1,11 +1,11 @@
 // Synthetic state only. Neither cookies nor encrypted records belong in evidence.
 import assert from 'node:assert/strict';
 import { hash, randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { totp } from '../totp.mjs';
+import { totp } from './totp.mjs';
 
-const baseline=JSON.parse(readFileSync(new URL('baseline.json',import.meta.url)));
+const migrations=readdirSync('migrations').filter(name=>name.endsWith('.sql')).sort();
 
 export async function checkpoint({docker,compose,sql,api,link,verify,settings,revoked,spent}) {
   const email='pending@example.test',password=randomUUID();
@@ -44,12 +44,13 @@ export async function checkpoint({docker,compose,sql,api,link,verify,settings,re
     schema:sql("select version,encode(checksum,'hex') from public._sqlx_migrations where success order by version").split(/\r?\n/),
   });
   const before=identity();
-  assert.match(before.project,/^ferrulatch-[a-f0-9]{16}$/);
+  assert.match(before.project,/^authrook-[a-f0-9]{16}$/);
   assert.equal(before.volume,before.project+'_database');
-  assert.match(before.database,/^ferrulatch\|ferrulatch\|\d+$/);
+  assert.match(before.database,/^authrook\|authrook\|\d+$/);
   assert.equal(before.users.length,2);
   for(const id of [...before.users,before.owner]) assert.match(id,/^[a-f0-9-]{36}$/);
-  assert.deepEqual(before.schema,Object.keys(baseline.migrations).map((file,i)=>
+  assert.equal(migrations.length,12);
+  assert.deepEqual(before.schema,migrations.map((file,i)=>
     (i+1)+'|'+hash('sha384',readFileSync('migrations/'+file))));
   const image=docker(['inspect','--format','{{.Image}}',container('auth')]);
   assert.match(image,/^sha256:[0-9a-f]{64}$/);

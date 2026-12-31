@@ -8,7 +8,7 @@ export async function mount(doc,auth,pathname,token) {
   const signup=pathname==='/verify-email';
   function screen(title,body,button,submit,links=back) {
     error.textContent='';
-    doc.title=title+' · FerruLatch demo';
+    doc.title=title+' · AuthRook demo';
     form.innerHTML='<h1></h1>'+body+(button?'<button></button>':'')+links;
     form.querySelector('h1').textContent=title;
     const action=form.querySelector('button');

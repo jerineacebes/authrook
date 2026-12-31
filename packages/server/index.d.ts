@@ -5,7 +5,7 @@ export class AuthUnavailable extends Error {
   readonly code: 'unavailable';
 }
 export declare function createAuth(options: {
-  url: string; secure?: boolean; cookieProfile?: 'ferrulatch' | 'authrook'; timeoutMs?: number; fetch?: typeof fetch;
+  url: string; secure?: boolean; timeoutMs?: number; fetch?: typeof fetch;
 }): {
   getUser(request: Incoming): Promise<User | null>;
   requireUser(): (

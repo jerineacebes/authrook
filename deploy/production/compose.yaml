@@ -8,16 +8,15 @@ x-restricted: &restricted
 
 x-service: &service
   <<: *restricted
-  image: ${FERRULATCH_IMAGE:?Set a tested image digest}
+  image: ${AUTHROOK_IMAGE:?Set a tested image digest}
   user: "65532:65532"
 
 x-pages: &pages
   PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set the exact HTTPS application origin}
-  FERRULATCH_COOKIE_PROFILE: ${FERRULATCH_COOKIE_PROFILE-ferrulatch}
-  FERRULATCH_VERIFY_PATH: ${FERRULATCH_VERIFY_PATH:?Set the application verification path}
-  FERRULATCH_RESET_PATH: ${FERRULATCH_RESET_PATH:?Set the application password reset path}
-  FERRULATCH_VERIFY_ALTERNATES: ${FERRULATCH_VERIFY_ALTERNATES:-}
-  FERRULATCH_RESET_ALTERNATES: ${FERRULATCH_RESET_ALTERNATES:-}
+  AUTHROOK_VERIFY_PATH: ${AUTHROOK_VERIFY_PATH:?Set the application verification path}
+  AUTHROOK_RESET_PATH: ${AUTHROOK_RESET_PATH:?Set the application password reset path}
+  AUTHROOK_VERIFY_ALTERNATES: ${AUTHROOK_VERIFY_ALTERNATES:-}
+  AUTHROOK_RESET_ALTERNATES: ${AUTHROOK_RESET_ALTERNATES:-}
 
 services:
   migrate:
@@ -26,7 +25,7 @@ services:
     command: [migrate]
     environment:
       <<: *pages
-      FERRULATCH_ENV: production
+      AUTHROOK_ENV: production
       DATABASE_URL_FILE: /run/secrets/migration_url
       DATABASE_CA_FILE: /run/secrets/db_ca
     secrets: [migration_url, db_ca]
@@ -38,7 +37,7 @@ services:
       driver: none
     command: [account-help]
     environment:
-      FERRULATCH_ENV: production
+      AUTHROOK_ENV: production
       DATABASE_URL_FILE: /run/secrets/operator_url
       DATABASE_CA_FILE: /run/secrets/db_ca
     secrets: [operator_url, db_ca]
@@ -48,10 +47,10 @@ services:
     profiles: [rotation]
     command: [key-status]
     environment:
-      FERRULATCH_ENV: production
+      AUTHROOK_ENV: production
       DATABASE_URL_FILE: /run/secrets/rotation_url
       DATABASE_CA_FILE: /run/secrets/db_ca
-      FERRULATCH_KEY_FILE: /run/secrets/mfa_key
+      AUTHROOK_KEY_FILE: /run/secrets/mfa_key
     secrets: [rotation_url, db_ca, mfa_key]
 
   auth:
@@ -60,13 +59,13 @@ services:
     deploy:
       replicas: 2
     environment:
-      FERRULATCH_ENV: production
+      AUTHROOK_ENV: production
       DATABASE_URL_FILE: /run/secrets/runtime_url
       DATABASE_CA_FILE: /run/secrets/db_ca
-      FERRULATCH_KEY_FILE: /run/secrets/mfa_key
+      AUTHROOK_KEY_FILE: /run/secrets/mfa_key
       <<: *pages
       PEER_POST_LIMIT: ${PEER_POST_LIMIT:?Size the aggregate proxy limit}
-      FERRULATCH_MAIL_KEY_FILE: /run/secrets/mail_key
+      AUTHROOK_MAIL_KEY_FILE: /run/secrets/mail_key
     secrets: [runtime_url, db_ca, mfa_key, mail_key]
 
   worker:
@@ -74,12 +73,12 @@ services:
     restart: unless-stopped
     command: [worker]
     environment:
-      FERRULATCH_ENV: production
+      AUTHROOK_ENV: production
       DATABASE_URL_FILE: /run/secrets/worker_url
       DATABASE_CA_FILE: /run/secrets/db_ca
       <<: *pages
       SMTP_TEST_TO: ${SMTP_TEST_TO:-}
-      FERRULATCH_MAIL_KEY_FILE: /run/secrets/mail_key
+      AUTHROOK_MAIL_KEY_FILE: /run/secrets/mail_key
       SMTP_MODE: starttls
       SMTP_HOST: ${SMTP_HOST:?Set an authenticated SMTP host}
       SMTP_FROM: ${SMTP_FROM:?Set a verified sender}
@@ -98,7 +97,7 @@ services:
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - type: bind
-        source: ${FERRULATCH_APP_DIR:?Set the public application build directory}
+        source: ${AUTHROOK_APP_DIR:?Set the public application build directory}
         target: /srv/app
         read_only: true
         bind:
@@ -108,26 +107,26 @@ services:
 
 secrets:
   worker_url:
-    file: ${FERRULATCH_SECRET_DIR}/worker_url
+    file: ${AUTHROOK_SECRET_DIR}/worker_url
   mail_key:
-    file: ${FERRULATCH_SECRET_DIR}/mail_key
+    file: ${AUTHROOK_SECRET_DIR}/mail_key
   operator_url:
-    file: ${FERRULATCH_SECRET_DIR}/operator_url
+    file: ${AUTHROOK_SECRET_DIR}/operator_url
   rotation_url:
-    file: ${FERRULATCH_SECRET_DIR}/rotation_url
+    file: ${AUTHROOK_SECRET_DIR}/rotation_url
   migration_url:
-    file: ${FERRULATCH_SECRET_DIR:?Set an absolute secret directory}/migration_url
+    file: ${AUTHROOK_SECRET_DIR:?Set an absolute secret directory}/migration_url
   runtime_url:
-    file: ${FERRULATCH_SECRET_DIR}/runtime_url
+    file: ${AUTHROOK_SECRET_DIR}/runtime_url
   db_ca:
-    file: ${FERRULATCH_SECRET_DIR}/db_ca
+    file: ${AUTHROOK_SECRET_DIR}/db_ca
   mfa_key:
-    file: ${FERRULATCH_SECRET_DIR}/mfa_key
+    file: ${AUTHROOK_SECRET_DIR}/mfa_key
   smtp_user:
-    file: ${FERRULATCH_SECRET_DIR}/smtp_user
+    file: ${AUTHROOK_SECRET_DIR}/smtp_user
   smtp_password:
-    file: ${FERRULATCH_SECRET_DIR}/smtp_password
+    file: ${AUTHROOK_SECRET_DIR}/smtp_password
   tls_chain:
-    file: ${FERRULATCH_SECRET_DIR}/tls_chain
+    file: ${AUTHROOK_SECRET_DIR}/tls_chain
   tls_key:
-    file: ${FERRULATCH_SECRET_DIR}/tls_key
+    file: ${AUTHROOK_SECRET_DIR}/tls_key
