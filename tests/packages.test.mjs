@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join,resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { createClient, AuthError } from '@ferrulatch/client';
+import { createClient, AuthError, takeEmailToken } from '@ferrulatch/client';
 import { createAuth, AuthUnavailable } from '@ferrulatch/server';
 
 test('CLI generates an isolated, pinned project without overwriting keys', t => {
@@ -71,10 +71,160 @@ test('middleware fails closed on missing, invalid or unavailable identity',async
     [()=>Response.json({data:{...user,mfa:false}}),503],
   ]){
     const auth=createAuth({url,fetch:send});
-    const response={end(){}};
+    const headers = {};
+    const response = {
+      setHeader(name, value) { headers[name] = value; },
+      end(body) { this.body = JSON.parse(body); },
+    };
     const req={headers:{cookie}};
     await auth.requireUser()(req,response,()=>assert.fail('unexpected authorization'));
     assert.equal(response.statusCode,status);
+    assert.equal(headers['Cache-Control'], 'no-store');
+    assert.equal(headers['Content-Type'], 'application/json');
+    assert.equal(response.body.code, status === 401 ? 'sign_in_required' : 'unavailable');
     if(status===503)await assert.rejects(auth.getUser(req),AuthUnavailable);
+  }
+});
+
+test('server rejects malformed and ambiguous session cookies before forwarding', async () => {
+  let calls = 0;
+  const auth = createAuth({url, fetch: async () => { calls++; return Response.json({data:user}); }});
+  for (const raw of [
+    cookie + '=', cookie.slice(0, -1), cookie.slice(0, -1) + '/',
+    cookie + '; __Host-ferrulatch=', '__Host-ferrulatch =bad; ' + cookie,
+    cookie + ', other=1', cookie + '\n', [cookie, cookie],
+  ]) {
+    assert.equal(await auth.getUser({headers: {cookie: raw}}), null);
+  }
+  assert.equal(calls, 0);
+});
+
+test('both SDKs distinguish missing sessions from malformed identity and transport failures', async () => {
+  for (const send of [
+    () => Response.json({data:{...user, id:'invalid'}}),
+    () => Response.json({data:{...user, mfa:false}}),
+    () => Response.json({data:{...user, email:' '}}),
+    () => Response.json({data:user}, {status:202}),
+    () => new Response('broken'),
+    () => { throw Error('sensitive transport detail'); },
+    () => { throw new DOMException('sensitive transport detail', 'TimeoutError'); },
+  ]) {
+    const client = createClient({fetch:send});
+    const server = createAuth({url, fetch:send});
+    for (const [promise, Type] of [
+      [() => client.getUser(), AuthError],
+      [() => server.getUser({headers:{cookie}}), AuthUnavailable],
+    ]) {
+      await assert.rejects(promise(), e => e instanceof Type && e.status === 503 &&
+        e.code === 'unavailable' && !e.message.includes('sensitive'));
+    }
+  }
+});
+
+test('client preserves error codes and numeric retry guidance without replaying POSTs', async () => {
+  for (const [status, code, retry, expected] of [
+    [401, 'invalid_credentials', null, undefined],
+    [403, 'invalid_origin', null, undefined],
+    [429, 'rate_limited', '120', 120],
+    [429, 'rate_limited', '-1', undefined],
+    [503, 'unavailable', null, undefined],
+  ]) {
+    let calls = 0;
+    const client = createClient({fetch: async (_, init) => {
+      calls++;
+      assert.ok(init.signal instanceof AbortSignal);
+      const headers = retry ? {'retry-after': retry} : {};
+      return Response.json({code, message:'safe error'}, {status, headers});
+    }});
+    await assert.rejects(client.signIn({email:'user@example.test', password:'test'}),
+      e => e instanceof AuthError && e.status === status && e.code === code &&
+        e.message === 'safe error' && e.retryAfterSeconds === expected);
+    assert.equal(calls, 1);
+  }
+});
+
+test('client rejects malformed success payloads across routes', async () => {
+  const client = createClient({fetch: async () => Response.json({data:{signedIn:true}})});
+  for (const call of [
+    () => client.signIn({}), () => client.signUp({}), () => client.verify({}),
+    () => client.requestPasswordReset({}), () => client.resetPassword({}),
+    () => client.listSessions(), () => client.revokeSession(user.id),
+    () => client.signOut(), () => client.signOutAll(),
+  ]) {
+    await assert.rejects(call(), e => e instanceof AuthError && e.status === 503);
+  }
+});
+
+test('client rejects legacy seed disclosure and incomplete MFA responses', async () => {
+  const codes = Array.from({length:8},(_,i)=>String(i).repeat(22));
+  const enrollment = {grant:token,secret:'A'.repeat(32)};
+  for (const [method,data] of [
+    ['signIn',{mfa:true,secret:enrollment.secret}],
+    ['signIn',{enrollmentRequired:true,signedIn:true}],
+    ['verify',{updated:true}],['verify',{updated:true,enrollment:null}],
+    ['resetPassword',{updated:true,enrollment:{secret:enrollment.secret}}],
+    ['confirmEnrollment',{signedIn:true,codes:[]}],
+    ['beginReplacement',{...enrollment,grant:'bad'}],
+    ['confirmReplacement',{signedIn:true,codes}],
+    ['regenerateRecoveryCodes',{codes:Array(8).fill(codes[0])}],
+  ]) {
+    const client=createClient({fetch:async()=>Response.json({data})});
+    await assert.rejects(client[method]({}),e=>e.status===503 && e.code==='unavailable');
+  }
+  const client=createClient({fetch:async()=>Response.json({data:{enrollmentRequired:true}})});
+  assert.deepEqual(await client.signIn({}),{enrollmentRequired:true});
+});
+
+test('email helper removes valid and malformed fragments and never submits a proof', t => {
+  const location=new URL('https://app.example.test/account/activate?lang=en');
+  const base=location.href;
+  let changes=0;
+  const history={state:{router:1},replaceState(state,unused,url){
+    assert.equal(state,this.state);
+    assert.ok(url===base);
+    changes++;
+    location.href=url;
+  }};
+  globalThis.location=location;
+  globalThis.history=history;
+  t.after(()=>{ delete globalThis.history; delete globalThis.location; });
+  assert.equal(takeEmailToken(),null);
+  assert.equal(changes,0);
+  for (const hash of [token,token+'=',token.slice(1),'token='+token,'#'+token,'bad%20token']) {
+    location.hash='#'+hash;
+    assert.ok(takeEmailToken()===(hash===token ? token : null));
+    assert.equal(location.hash,'');
+    assert.equal(takeEmailToken(),null);
+  }
+  assert.equal(changes,6);
+  history.replaceState=()=>{throw Error('History unavailable')};
+  location.hash=token;
+  assert.throws(takeEmailToken,/History unavailable/);
+});
+
+test('SDK sends only the email address when requesting a link',async()=>{
+  const seen=[];
+  const client=createClient({fetch:async(path,options)=>{
+    seen.push([path,JSON.parse(options.body)]);
+    assert.equal(options.redirect,'error');
+    return Response.json({data:{accepted:true}});
+  }});
+  const email='example@example.test';
+  await client.signUp({email,redirectTo:'https://other.test'});
+  await client.requestPasswordReset({email,path:'//other.test'});
+  assert.deepEqual(seen,[['/api/auth/signup',{email}],['/api/auth/forgot-password',{email}]]);
+});
+
+test('headless policy exposes only validated public form settings', async () => {
+  const policy={registrationOpen:false,passwordMinChars:22,passwordMaxBytes:512};
+  const read=data=>createClient({fetch:async (path,init)=>{
+    assert.equal(path,'/api/auth/policy');
+    assert.equal(init.method,'GET');
+    return Response.json({data});
+  }}).getPolicy();
+  assert.deepEqual(await read(policy),policy);
+  for(const invalid of [null,{...policy,registrationOpen:1},{...policy,passwordMinChars:14},
+    {...policy,passwordMinChars:65},{...policy,passwordMaxBytes:513},{...policy,loginLimit:4}]) {
+    await assert.rejects(read(invalid),e=>e instanceof AuthError && e.code==='unavailable');
   }
 });
