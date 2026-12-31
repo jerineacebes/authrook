@@ -24,7 +24,7 @@ mkdirSync('evidence',{recursive:true});
 try {
   result.imageId=run('image','inspect','--format','{{.Id}}',image).trim();
   const files=execFileSync('git',['ls-files','-co','--exclude-standard','-z'],{encoding:'utf8'}).split('\0');
-  for(const file of files.filter(f=>f && /^(?:src\/|migrations\/|deploy\/production\/|packages\/|scripts\/|tests\/|\.github\/|Cargo\.|package(-lock)?\.json|Dockerfile|compose\.yaml|init\.mjs)/.test(f))) {
+  for(const file of files.filter(f=>f && !/(^|\/)\.(authrook|ferrulatch)(\/|$)/.test(f) && /^(?:src\/|migrations\/|deploy\/production\/|packages\/|scripts\/|tests\/|\.github\/|Cargo\.|package(-lock)?\.json|Dockerfile|compose\.yaml|init\.mjs)/.test(f))) {
     if(!lstatSync(file,{throwIfNoEntry:false})?.isFile()) continue;
     const target=join(source,file);
     mkdirSync(join(target,'..'),{recursive:true});

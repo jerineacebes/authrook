@@ -33,6 +33,8 @@
     "local/sdk.mjs",
     "upgrade.js",
     "project.js",
+    "identity.js",
+    "journal.js",
     "stack.js",
     "studio.yaml",
     "studio.sql",

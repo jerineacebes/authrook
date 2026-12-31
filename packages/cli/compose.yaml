@@ -34,8 +34,11 @@ services:
     environment:
       DATABASE_URL: *url
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Missing origin}
+      FERRULATCH_COOKIE_PROFILE: ${FERRULATCH_COOKIE_PROFILE-ferrulatch}
       FERRULATCH_VERIFY_PATH: ${FERRULATCH_VERIFY_PATH-/verify-email}
       FERRULATCH_RESET_PATH: ${FERRULATCH_RESET_PATH-/reset-password}
+      FERRULATCH_VERIFY_ALTERNATES: ${FERRULATCH_VERIFY_ALTERNATES:-}
+      FERRULATCH_RESET_ALTERNATES: ${FERRULATCH_RESET_ALTERNATES:-}
       FERRULATCH_KEY: ${FERRULATCH_KEY:?Run ferrulatch init}
       FERRULATCH_MAIL_KEY: ${FERRULATCH_MAIL_KEY:?Initialize a mail key before startup}
     depends_on:
@@ -48,8 +51,11 @@ services:
       DATABASE_URL: *url
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Missing origin}
       FERRULATCH_MAIL_KEY: ${FERRULATCH_MAIL_KEY:?Initialize a mail key before startup}
+      FERRULATCH_COOKIE_PROFILE: ${FERRULATCH_COOKIE_PROFILE-ferrulatch}
       FERRULATCH_VERIFY_PATH: ${FERRULATCH_VERIFY_PATH:?Missing verification path}
       FERRULATCH_RESET_PATH: ${FERRULATCH_RESET_PATH:?Missing reset path}
+      FERRULATCH_VERIFY_ALTERNATES: ${FERRULATCH_VERIFY_ALTERNATES:-}
+      FERRULATCH_RESET_ALTERNATES: ${FERRULATCH_RESET_ALTERNATES:-}
       SMTP_TEST_TO: studio-probe@example.test
       SMTP_MODE: capture
       SMTP_FROM: accounts@example.test

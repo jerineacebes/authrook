@@ -2,8 +2,9 @@
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
-import { config, path, read } from '../packages/cli/project.js';
+import { discover, config, path, read } from '../packages/cli/project.js';
 
+discover();
 const image='ferrulatch:dev';
 function run(command,args) {
   const result=spawnSync(command,args,{stdio:'inherit'});

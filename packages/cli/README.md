@@ -33,6 +33,27 @@ Route `/api/auth/*` from your application origin to `http://127.0.0.1:8080`. Hos
 - Optional flags include `--port 8080`, `--mail-port 8025`, `--subnet 10.234.10.0/24` and `--image` with a trusted versioned tag or digest. Use an unused subnet if Docker has exhausted its address pools. Without `--origin` the CLI uses localhost on the API port. Choose the actual frontend origin for headless email flows.
 - `start` checks image compatibility, applies outstanding migrations, starts services and checks readiness. `stop` preserves the database. `migrate` stops services and leaves them stopped after migration. Use `start` to resume. `logs` shows recent service output. If a process was interrupted, verify its PID in `.ferrulatch/operation.lock` is no longer active before removing a stale lock.
 
+## Compatibility profiles
+
+The default remains `ferrulatch`. Use the matching CLI archive and local image from this checkout to try AuthRook in an empty directory.
+
+~~~sh
+npx ferrulatch start --profile authrook --studio --demo --image ferrulatch:local
+~~~
+
+`init --profile authrook` also works. It selects `.authrook/`, an `authrook-` project name and AuthRook cookies. Use that directory wherever these instructions mention `.ferrulatch/`. The CLI requires an image with profile support. On later runs omit the flag. Never rename or duplicate an installed directory. If both directories exist or settings are incomplete, restore a single complete project from backup.
+
+Upgrade existing projects in place with their original settings, database, TLS files and Docker context. Keep the old image available under its original tag or digest. For a locally built candidate use a **different tag** from the running image.
+
+~~~sh
+npx ferrulatch preflight --image ferrulatch:candidate
+npx ferrulatch upgrade --image ferrulatch:candidate
+~~~
+
+The CLI records the project, volume, network and cookie profile in `storage.json`. Existing installations keep FerruLatch cookies. Each supported setting can use either `AUTHROOK_` or `FERRULATCH_` once. Never set both spellings or combine a key and its `_FILE` form. Relative key files resolve inside the project directory. Local Compose receives the resulting key values. Keep file contents available and unchanged during an upgrade or rollback. Use the production bundle for mounted secrets.
+
+Keep the entire project private. The temporary candidates, `transition.json` and `previous.json` can contain credentials. After an interruption check the PID in `operation.lock` and remove that lock only after the process has stopped. Run `npx ferrulatch start` to finish a pending file transition. Do not edit the journal, reinitialize or regenerate keys. If the CLI reports unexpected file changes, restore the original project files before retrying.
+
 ## Optional Studio
 
 Use a dedicated `studio.localhost` host resolving to loopback. `start --studio` and `studio enable` reuse existing certificates. If none exist, the CLI uses an existing mkcert authority or generates a 30-day self-signed certificate in an isolated Docker container. Automatic certificates renew on start within one day of expiry. The CLI does not install a CA or alter system trust. Confirm trust before entering credentials. With the self-signed fallback, explicitly trust the project certificate `.ferrulatch/tls/cert.pem` in your dedicated test client or supply your own trusted pair as below. Never share a private key. Custom certificates need that exact DNS subject alternative name and an unencrypted matching PEM key.
@@ -66,6 +87,6 @@ npx ferrulatch upgrade --origin http://localhost:3000 --verify-path /verify-emai
 
 ## Rollback
 
-Run `npx ferrulatch rollback` for the previous compatible image. Retain its exact local image and tag. The checkpoint stores the previous running image ID and migration checksums. The CLI permits a single rollback within the same project, Compose template, application routing and migration level. It preserves the current database, revocations, administrator state and keys. An incompatible schema, changed image or pre-headless release blocks rollback.
+Run `npx ferrulatch rollback` for the previous compatible image. Retain its exact local image and tag. The checkpoint stores the previous running image ID and migration checksums. Each rollback restores the saved settings, stock templates and prior checkpoint. The project, active configuration, routing, cookie profile and migration level must still match the checkpoint. It preserves the current database, revocations, administrator state and keys. An incompatible schema, changed image or pre-headless release blocks rollback.
 
 If deployment fails after the target settings are written, repair the dependency and run `start`. For an incompatible migration deploy a compatible forward fix. Never restart old issuers or blindly restore an older database. Follow the [restore procedure](https://github.com/jerineacebes/ferrulatch/blob/main/deploy/production/ACCOUNTS.md#deletion-and-restore) for disaster recovery.

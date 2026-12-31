@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { request } from 'node:https';
@@ -5,11 +6,16 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { installPages } from './local.js';
 import { asset, path, read, root, write } from './project.js';
 
-function docker(args,{input,show=false,optional=false}={}) {
+function docker(args,{input,show=false,optional=false,project}={}) {
   const env={...process.env};
   for(const key of Object.keys(env)) {
-    if(/^(COMPOSE_|FERRULATCH_|STUDIO_|DEMO_PORT$|AUTH_PORT$|MAIL_PORT$|DB_PASSWORD$|PUBLIC_ORIGIN$)/i.test(key)) delete env[key];
+    if(/^(COMPOSE_|FERRULATCH_|AUTHROOK_|STUDIO_|DEMO_PORT$|AUTH_PORT$|MAIL_PORT$|DB_PASSWORD$|PUBLIC_ORIGIN$)/i.test(key)) delete env[key];
   }
+  // Translate only validated interpolation keys. Never inherit either
+  // spelling from the calling shell or inject arbitrary project settings.
+  for(const [name,value] of Object.entries(project??{}))
+    if(/^FERRULATCH_(IMAGE|KEY|ADMIN_KEY|MAIL_KEY|COOKIE_PROFILE|(VERIFY|RESET)_(PATH|ALTERNATES))$/.test(name))
+      env[name]=value;
   const r=spawnSync('docker',args,{cwd:root,env,encoding:'utf8',input,
     shell:false,stdio:show?'inherit':'pipe'});
   if(r.error) throw r.error;
@@ -33,21 +39,42 @@ export function compatible(image) {
   return metadata?.['io.ferrulatch.cli']==='1' && metadata['io.ferrulatch.schema']==='12';
 }
 
-export function ensureImage(image) {
+export function ensureImage(image,profile='ferrulatch') {
   if(!imageId(image,false)) docker(['pull',image],{show:true});
+  if(profile==='authrook' && docker(['image','inspect','--format','{{index .Config.Labels "io.authrook.profiles"}}',image])!=='1')
+    throw Error('Image incompatible with AuthRook cookies. Select an image supporting this profile.');
   if(!compatible(image)) throw Error('Image incompatible with this CLI. Use a matching release or build the current source image.');
 }
 
-export function stack(c,envFile='.env',template='compose.yaml') {
+export function stack(c,envFile='.env',template='compose.yaml',overlay='studio.yaml') {
   const enabled=c.STUDIO_ENABLED==='yes';
   const args=['compose','-p',c.COMPOSE_PROJECT_NAME,'--env-file',path(envFile),'-f',path(template)];
   if(c.DEMO_PORT) args.push('-f',path('demo.yaml'));
-  if(enabled) args.push('-f',path('studio.yaml'));
-  const run=(commands,options)=>docker([...args,...commands],options);
+  if(enabled) args.push('-f',path(overlay));
+  const run=(commands,options)=>docker([...args,...commands],{...options,project:c});
   const sql=input=>run(['exec','-T','db','psql','-XqAt','-v','ON_ERROR_STOP=1','-U','ferrulatch','-d','ferrulatch'],{input});
-  const db=()=>run(['up','-d','--wait','db']);
+  function storage(required=false) {
+    const project=c.COMPOSE_PROJECT_NAME;
+    const volume=project+'_database';
+    const name='storage.json';
+    const recorded=existsSync(path(name))?read(name):null;
+    const label=docker(['volume','inspect','--format','{{index .Labels "com.docker.compose.project"}}',volume],{optional:true});
+    if(!label && !required && !recorded && !run(['ps','-aq','db'])) return;
+    if(label!==project) throw Error('Missing or unrecognized project volume. Restore it before continuing.');
+    const container=run(['ps','-aq','db']);
+    if(container && docker(['inspect','--format','{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}',container])!==volume)
+      throw Error('Unexpected database mount. Check the original project.');
+    const identity=JSON.stringify({project,volume,network:project+'_default',profile:c.FERRULATCH_COOKIE_PROFILE??'ferrulatch'});
+    if(recorded && recorded!==identity) throw Error('Project storage changed. Restore the original settings.');
+    if(!recorded) write(name,identity);
+  }
+  const db=()=>{
+    storage();
+    run(['up','-d','--wait','db']);
+    storage(true);
+  };
   const check=()=>run(['config','--quiet']);
-  const stop=()=>run(['stop']);
+  const stop=()=>{storage();run(['stop']);};
   const schema=()=>sql("select version,encode(checksum,'hex'),success from public._sqlx_migrations order by version");
   function deployedImage() {
     const container=run(['ps','--all','--quiet','auth']);
@@ -78,7 +105,7 @@ export function stack(c,envFile='.env',template='compose.yaml') {
   }
   async function start({migrations=true}={}) {
     check();
-    ensureImage(c.FERRULATCH_IMAGE);
+    ensureImage(c.FERRULATCH_IMAGE,c.FERRULATCH_COOKIE_PROFILE);
     db();
     if(migrations) migrate();
     run(['up','-d','--wait','--no-deps','mail','auth','worker']);
@@ -101,19 +128,23 @@ export function stack(c,envFile='.env',template='compose.yaml') {
     }
     if(enabled) await startStudio();
   }
-  return {run,check,stop,db,schema,deployedImage,migrate,start,disable,operator,removeStudio};
+  return {run,check,stop,db,storage,schema,deployedImage,migrate,start,disable,operator,removeStudio};
 }
 
-export function installStudio() {
-  installPages('onboarding',['setup.html','setup.js','style.css']);
-  write('studio.conf',asset('studio.conf'),0o644);
+export function studioOverlay() {
   // Linux bind mounts retain owner permissions. Run the unprivileged
   // gateway as the local file owner when the host supplies a non-root UID.
   const uid=process.getuid?.() || 101;
   // Reload the gateway when a mounted config or renewed certificate changes.
   const fingerprint=createHash('sha256').update(read('tls/cert.pem')).update(asset('studio.conf')).digest('hex');
-  write('studio.yaml',asset('studio.yaml').replace('"101:101"', '"'+uid+':101"')
-    .replace('LOCAL_GATEWAY_REVISION',fingerprint));
+  return asset('studio.yaml').replace('"101:101"', '"'+uid+':101"')
+    .replace('LOCAL_GATEWAY_REVISION',fingerprint);
+}
+
+export function installStudio() {
+  installPages('onboarding',['setup.html','setup.js','style.css']);
+  write('studio.conf',asset('studio.conf'),0o644);
+  write('studio.yaml',studioOverlay());
 }
 
 async function waitFor(service,probe) {

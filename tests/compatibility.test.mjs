@@ -64,9 +64,13 @@ for(const custom of [false,true]) test('schema 12 CLI init and repeat upgrade, c
   execFileSync(process.execPath,[resolve('packages/cli/bin.js'),'init',...args],{cwd});
   const project=join(cwd,'.ferrulatch');
   const yaml=read(join(project,'compose.yaml'));
-  assert.equal(hash('sha256',yaml),custom?compose.custom:compose.stock);
   const settings=read(join(project,'.env'));
   assert.match(settings.split('\n')[0],/^COMPOSE_PROJECT_NAME=ferrulatch-[0-9a-f]{16}$/);
-  const next=prepareUpgrade(settings,yaml,stock);
-  assert.ok(next.settings===settings && next.yaml===yaml,'Stock upgrade changed the project');
+  const template=read('packages/cli/compose.yaml');
+  const suffix=custom?'\nnetworks:\n  default:\n    ipam:\n      config:\n        - subnet: '+compose.subnet+'\n':'';
+  const frozen=stock+suffix;
+  assert.equal(hash('sha256',frozen),custom?compose.custom:compose.stock);
+  const next=prepareUpgrade(settings,frozen,template);
+  assert.ok(next.settings===settings && next.yaml===yaml,'Upgrade must produce the current stock template');
+  assert.equal(prepareUpgrade(settings,next.yaml,template).yaml,next.yaml);
 });

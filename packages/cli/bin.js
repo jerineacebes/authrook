@@ -2,21 +2,22 @@
 import { parseArgs } from 'node:util';
 import { randomInt } from 'node:crypto';
 import { existsSync, unlinkSync, writeFileSync } from 'node:fs';
-import { asset, config, initialize, path, read, update, validate, version, write } from './project.js';
+import { asset, config, discover, initialize, path, read, update, validate, version, write } from './project.js';
 import { localStudio, demoSettings, installDemo } from './local.js';
 import { seed } from './samples.js';
 import { ensureImage, installStudio, stack } from './stack.js';
-import { prepareUpgrade, rollback, upgrade } from './upgrade.js';
+import { recover, pending } from './journal.js';
+import { checkOverlay, isSchema12, prepareUpgrade, rollback, upgrade } from './upgrade.js';
 
 const help=`FerruLatch ${version} · project-local Docker Compose
-  ferrulatch init [--port 8080] [--mail-port 8025] [--subnet 10.234.10.0/24] [application options]
-  ferrulatch start [--studio] [--demo] [--samples] [--studio-port 9443] [--demo-port 3000]
+  ferrulatch init [--profile ferrulatch|authrook] [--port 8080] [--mail-port 8025] [--subnet 10.234.10.0/24] [application options]
+  ferrulatch start [--profile ferrulatch|authrook] [--studio] [--demo] [--samples] [--studio-port 9443] [--demo-port 3000]
   ferrulatch samples | status | logs | migrate | stop
   ferrulatch preflight | upgrade [application options] | rollback
   ferrulatch studio enable [--port 9443] [--cert cert.pem --key key.pem]
   ferrulatch studio disable | bootstrap | recovery | revoke
 Application options: --origin http://localhost:3000 --verify-path /verify-email --reset-path /reset-password --image <trusted-tag-or-digest>
-Back up .ferrulatch and the database before upgrading. Rollback never restores a database.`;
+Back up the private project directory (.ferrulatch or .authrook) and the database before upgrading. Rollback never restores a database.`;
 
 const options=['origin','verify-path','reset-path','image'];
 function flags(args,keys) {
@@ -24,9 +25,10 @@ function flags(args,keys) {
 }
 
 function startFlags(args) {
-  const keys=['image','port','mail-port','studio-port','demo-port','subnet'];
+  const keys=['profile','image','port','mail-port','studio-port','demo-port','subnet'];
   const values=parseArgs({args,options:Object.fromEntries([...keys.map(k=>[k,{type:'string'}]),
     ...['studio','demo','samples'].map(k=>[k,{type:'boolean'}])])}).values;
+  discover(values.profile);
   if(values.samples && !values.demo) throw Error('Use --samples together with --demo.');
   if(values['studio-port'] && !values.studio || values['demo-port'] && !values.demo)
     throw Error('Select --studio or --demo before choosing its port.');
@@ -47,7 +49,7 @@ async function start(settings,c,values) {
     throw Error('Project settings differ. Use upgrade or a fresh directory.');
   if(values.demo) settings=demoSettings(settings,values['demo-port']);
   if(values.studio || c.STUDIO_ENABLED==='yes') {
-    ensureImage(c.FERRULATCH_IMAGE);
+    ensureImage(c.FERRULATCH_IMAGE,c.FERRULATCH_COOKIE_PROFILE);
     settings=localStudio(settings,{port:values['studio-port']});
     installStudio();
   }
@@ -77,7 +79,7 @@ async function manage(command,args,values) {
     if(action==='enable') {
       const values=flags(rest,['port','cert','key']);
       checkCurrent(settings,c);
-      ensureImage(c.FERRULATCH_IMAGE);
+      ensureImage(c.FERRULATCH_IMAGE,c.FERRULATCH_COOKIE_PROFILE);
       const next=localStudio(settings,values);
       const candidate=stack(config(next));
       if(enabled && (values.cert || values.port)) services.removeStudio();
@@ -114,7 +116,7 @@ async function manage(command,args,values) {
     case 'migrate':
       checkCurrent(settings,c);
       services.check();
-      ensureImage(c.FERRULATCH_IMAGE);
+      ensureImage(c.FERRULATCH_IMAGE,c.FERRULATCH_COOKIE_PROFILE);
       services.stop();
       services.db();
       services.migrate();
@@ -126,7 +128,9 @@ async function manage(command,args,values) {
 
 function checkCurrent(settings,c) {
   const yaml=read('compose.yaml');
-  if(prepareUpgrade(settings,yaml,asset('compose.yaml')).yaml!==yaml)
+  checkOverlay(c);
+  if(prepareUpgrade(settings,yaml,asset('compose.yaml')).yaml!==yaml &&
+    !(isSchema12(yaml) && (c.FERRULATCH_COOKIE_PROFILE??'ferrulatch')==='ferrulatch'))
     throw Error('Legacy Compose project. Run ferrulatch preflight and upgrade before starting or migrating.');
   validate(c);
 }
@@ -135,17 +139,22 @@ try {
   const [command='--help',...args]=process.argv.slice(2);
   if(command==='--version') console.log(version);
   else if(['help','--help','-h'].includes(command)) console.log(help);
-  else if(command==='init') initialize(flags(args,['port','mail-port','subnet',...options]));
-  else if(['status','logs','preflight'].includes(command)) await manage(command,args);
-  else if(['start','stop','migrate','upgrade','rollback','studio','samples'].includes(command)) {
+  else if(command==='init') initialize(flags(args,['profile','port','mail-port','subnet',...options]));
+  else if(['start','stop','migrate','upgrade','rollback','studio','samples','status','logs','preflight'].includes(command)) {
+    discover();
+    if(pending() && !['start','upgrade','rollback'].includes(command))
+      throw Error('An interrupted upgrade needs recovery. Run start first.');
     const values=command==='start'?startFlags(args):undefined;
     if(!existsSync(path('.env'))) throw Error('Run ferrulatch init or start --studio first.');
     try { writeFileSync(path('operation.lock'),String(process.pid),{flag:'wx',mode:0o600}); }
     catch(e) {
-      if(e.code==='EEXIST') throw Error('Another operation holds .ferrulatch/operation.lock. Check that process before removing a stale lock.');
+      if(e.code==='EEXIST') throw Error('Another operation holds the project operation.lock. Check that process before removing a stale lock.');
       throw e;
     }
-    try { await manage(command,args,values); } finally { unlinkSync(path('operation.lock')); }
+    try {
+      recover();
+      await manage(command,args,values);
+    } finally { unlinkSync(path('operation.lock')); }
   } else throw Error(help);
 } catch(error) {
   console.error(error.code==='EEXIST'?'Configuration already exists. No files overwritten.':error.message);
