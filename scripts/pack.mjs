@@ -32,3 +32,21 @@ for (const dir of ['cli', 'client', 'server']) {
     for (const file of copies) rmSync(file);
   }
 }
+
+// Ship an explicit list. Never archive a working deployment, local overrides,
+// secrets, or an entire checkout. Preserve paths used by the runbooks.
+const deployment=[
+  'compose.yaml','studio.yaml','nginx.conf','studio.conf','check-pages.mjs',
+  'bootstrap.sql','grants.sql','admin-role.sql','operator-role.sql','rotation-role.sql','worker-role.sql',
+  'README.md','QUALIFICATION.md','STUDIO.md','MANAGEMENT.md','POLICIES.md','MAIL.md','ACCOUNTS.md','KEY_ROTATION.md',
+].map(file=>'deploy/production/'+file);
+const archive=resolve(out,'ferrulatch-deployment-'+version+'.tgz');
+const migrations=['auth','factor_keys','mail_outbox','mfa_grants','headless','account_lifecycle',
+  'policies','studio','management','overview','email_settings','monitoring']
+  .map((name,i)=>'migrations/'+String(i+1).padStart(4,'0')+'_'+name+'.sql');
+const files=['LICENSE-APACHE','LICENSE-MIT','PRODUCTION_READINESS.md','README.md','SECURITY.md',
+  'CONTRIBUTING.md','RELEASING.md','scripts/check-image.mjs','packages/cli/README.md','packages/client/README.md','packages/server/README.md',...deployment,...migrations];
+execFileSync('tar',['-czf',archive,...files]);
+const entries=execFileSync('tar',['-tzf',archive],{encoding:'utf8'}).trim().split(/\r?\n/);
+assert.deepEqual(entries.sort(),files.sort());
+console.log('Packed '+archive);
