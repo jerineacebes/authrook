@@ -1,0 +1,59 @@
+name: Extended qualification
+on:
+  workflow_dispatch:
+  workflow_call:
+  schedule:
+    - cron: '17 4 1 * *'
+permissions:
+  contents: read
+concurrency:
+  group: long-qualification
+  cancel-in-progress: false
+jobs:
+  full:
+    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && vars.QUALIFY_RPS != '')
+    runs-on: [self-hosted, linux, x64, ferrulatch-qualification]
+    environment: synthetic-qualification
+    timeout-minutes: 1680
+    env:
+      QUALIFY_RPS: ${{ vars.QUALIFY_RPS }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Fetch the exact candidate from the verification job
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: distribution
+          path: dist
+      - name: Check candidate archives and image
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum -c TESTED_SHA256SUMS
+          docker load -i image.tar.gz
+          node ../scripts/check-image.mjs ferrulatch:local qualification.json
+      - name: Build scheduled candidate
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        run: |
+          npm ci --ignore-scripts
+          npm run packaging
+          docker build -t ferrulatch:local .
+      - run: node tests/qualification/run.mjs --full
+      - run: node scripts/security.mjs
+      - run: node scripts/evidence.mjs --full
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: extended-evidence
+          path: |
+            evidence/security.json
+            evidence/qualification.json
+            dist/qualification.json
+          retention-days: 14

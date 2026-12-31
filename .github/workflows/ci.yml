@@ -4,45 +4,97 @@ on:
     branches: ['**']
   pull_request:
   workflow_call:
+  schedule:
+    - cron: '19 2 * * 1'
 permissions:
   contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 55
+    services:
+      session-db:
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_PASSWORD: disposable
+        ports:
+          - 5432/tcp
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
           package-manager-cache: false
       - name: Test and pack CLI and SDKs
         run: |
           npm ci --ignore-scripts
+          npm audit --audit-level=high
           npm test
           npm run packaging
+          node tests/deployment.mjs
       - name: Check Rust
         run: |
-          rustup toolchain install 1.96.0 --profile minimal --component rustfmt
+          rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
           cargo +1.96.0 fmt --check
+          cargo +1.96.0 clippy --locked --all-targets -- -D warnings
+          cargo +1.96.0 tree --locked --target x86_64-unknown-linux-musl -e normal,build --prefix none > "$RUNNER_TEMP/release-dependencies"
+          if grep -Eq '^rsa v0\.9\.10( |$)' "$RUNNER_TEMP/release-dependencies"; then
+            echo 'Review CVE-2023-49092 before shipping a changed dependency graph'
+            exit 1
+          fi
           cargo +1.96.0 test --locked
+      - name: Test session transactions against disposable PostgreSQL
+        env:
+          TEST_DATABASE_URL: postgres://postgres:disposable@127.0.0.1:${{ job.services.session-db.ports['5432'] }}/postgres
+          PUBLIC_ORIGIN: http://localhost:8080
+          SMTP_HOST: localhost
+          SMTP_MODE: capture
+          SMTP_FROM: test@example.test
+          FERRULATCH_MAIL_KEY: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA
+          FERRULATCH_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+        run: cargo +1.96.0 test --locked -- --ignored
       - name: Exercise the container with PostgreSQL and Mailpit
         run: |
           node init.mjs
           docker compose build auth
           docker compose up --no-build --wait
           TEST_SDK=1 node tests/smoke.mjs
+      - name: Rehearse the packaged CLI, Studio, upgrade and rollback
+        run: node tests/cli.mjs
+      - name: Test worker restarts and SMTP outcomes
+        run: node tests/mail/run.mjs
+      - name: Rehearse production TLS, ingress and database grants
+        run: node tests/production/run.mjs
+      - name: Scan lockfiles, image and source and generate the component inventory
+        run: npm run security
+      - name: Exercise synthetic load, PostgreSQL promotion and isolated restore
+        run: npm run qualify
+      - name: Validate short qualification record
+        run: npm run evidence
       - name: Export tested image and package archives
         if: startsWith(github.ref, 'refs/tags/v')
-        run: docker save ferrulatch:local | gzip > dist/image.tar.gz
-      - uses: actions/upload-artifact@v4
+        run: |
+          set -euo pipefail
+          docker save ferrulatch:local | gzip > dist/image.tar.gz
+          node scripts/evidence.mjs --export
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: distribution
           path: dist/
-          retention-days: 2
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: synthetic-evidence
+          path: |
+            evidence/security.json
+            evidence/qualification.json
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Stop disposable services
         if: always()
         run: if test -f .env; then docker compose down --volumes; fi

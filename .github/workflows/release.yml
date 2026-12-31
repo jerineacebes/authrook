@@ -12,40 +12,101 @@ jobs:
   verify:
     if: startsWith(github.ref, 'refs/tags/v')
     uses: ./.github/workflows/ci.yml
-  distribute:
+  qualify:
     needs: verify
+    uses: ./.github/workflows/qualification.yml
+  distribute:
+    needs: qualify
+    environment: release-review
     runs-on: ubuntu-latest
     permissions:
       contents: write
       packages: write
+      attestations: write
+      id-token: write
+      artifact-metadata: write
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: distribution
-      - name: Push tested image and release the npm archives
+          path: dist
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: extended-evidence
+          path: long-run
+      - name: Verify tested archives and push candidate
+        working-directory: dist
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          sha256sum -c TESTED_SHA256SUMS
+          docker load -i image.tar.gz
+          node ../scripts/check-image.mjs ferrulatch:local qualification.json
+          cp ../long-run/dist/qualification.json extended.json
+          node ../scripts/check-image.mjs ferrulatch:local extended.json
+          node -e "if(require('./extended.json').qualification.profile!=='full') process.exit(1)"
+          candidate="$image:candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker tag ferrulatch:local "$candidate"
+          docker push "$candidate" | tee push.log
+          digest=$(sed -nE 's/^.*digest: (sha256:[0-9a-f]{64}).*/\1/p' push.log | tail -1)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "$image@$digest" > IMAGE
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          docker pull "$image@$digest"
+          node ../scripts/check-image.mjs "$image@$digest" qualification.json
+          sha256sum -- *.tgz IMAGE qualification.json extended.json components.cdx.json > SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.candidate.outputs.image }}
+          subject-digest: ${{ steps.candidate.outputs.digest }}
+          push-to-registry: true
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/SHA256SUMS
+      - name: Verify attestations and publish
+        working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker load -i image.tar.gz
-          docker tag ferrulatch:local "$image:$version"
-          docker push "$image:$version"
+          image="${{ steps.candidate.outputs.image }}"
+          verify=(--repo "$GH_REPO" --source-digest "$GITHUB_SHA" --signer-workflow "$GH_REPO/.github/workflows/release.yml")
+          gh attestation verify SHA256SUMS "${verify[@]}"
+          gh attestation verify "oci://$(cat IMAGE)" "${verify[@]}"
+          sha256sum -c SHA256SUMS
+          promote() {
+            docker tag "$(cat IMAGE)" "$image:$1"
+            docker push "$image:$1" | tee promotion.log
+            grep -F "digest: ${{ steps.candidate.outputs.digest }} " promotion.log
+          }
           flags=()
           if [[ "$version" == *-* ]]; then
             flags+=(--prerelease)
-          else
-            docker tag ferrulatch:local "$image:latest"
-            docker push "$image:latest"
           fi
-          sha256sum *.tgz > SHA256SUMS
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            promote "$version"
             gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" \
-              --title "FerruLatch $version" --notes "Docker: $image:$version. CLI and SDK tarballs are attached. See README for installation." *.tgz SHA256SUMS
+              --title "FerruLatch $version" --notes "Docker: $image:$version. Matching CLI, SDK and deployment archives are attached. See README for installation." ./*.tgz SHA256SUMS IMAGE qualification.json extended.json components.cdx.json
           fi
+          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/download"
+          cmp SHA256SUMS "$RUNNER_TEMP/download/SHA256SUMS"
+          (cd "$RUNNER_TEMP/download" && sha256sum -c SHA256SUMS)
+          if [[ "$version" != *-* ]]; then promote latest; fi
   npm:
     if: vars.NPM_PUBLISH_ENABLED == 'true'
     needs: distribute
@@ -54,14 +115,14 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
           package-manager-cache: false
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: distribution
           path: dist
@@ -69,6 +130,7 @@ jobs:
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
+          (cd dist && sha256sum -c TESTED_SHA256SUMS)
           channel=latest
           if [[ "$version" == *-* ]]; then channel=next; fi
           for folder in cli client server; do

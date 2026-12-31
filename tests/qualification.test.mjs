@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { Samples, phases, meetsTargets } from './qualification/metrics.mjs';
 import { verifyImage } from '../scripts/check-image.mjs';
 import { verifyEvidence } from '../scripts/evidence.mjs';
@@ -54,6 +55,21 @@ test('reported success cannot override missing recovery, delayed mail, errors or
   assert.equal(meetsTargets({missed:0}),false);
   for(const bad of [{imageId:'other'},{components:0},{fs:{...scan,secrets:1}},{image:{...scan,highOrCritical:1}}])
     assert.throws(()=>verifyEvidence(fixture(false),{...security,...bad},image));
+});
+
+test('third-party workflow steps and active Docker bases are immutable',()=>{
+  for(const file of ['ci','release','qualification']) {
+    const yaml=readFileSync('.github/workflows/'+file+'.yml','utf8');
+    for(const [,ref] of yaml.matchAll(/uses:\s+(\S+)/g))
+      if(!ref.startsWith('./')) assert.match(ref,/@[a-f0-9]{40}$/);
+  }
+  for(const file of ['Dockerfile','compose.yaml','packages/cli/compose.yaml','packages/cli/studio.yaml','packages/cli/demo.yaml',
+    'tests/qualification/compose.yaml','deploy/production/compose.yaml','deploy/production/studio.yaml',
+    'tests/mail/compose.yaml','tests/production/compose.yaml','.github/workflows/ci.yml']) {
+    const source=readFileSync(file,'utf8');
+    for(const [,ref] of source.matchAll(/^\s*(?:image:|FROM)\s+(\S+)/gm))
+      if(!ref.startsWith('${') && !['scratch','ferrulatch:local'].includes(ref)) assert.match(ref,/@sha256:[\da-f]{64}$/);
+  }
 });
 
 test('a transferred image must preserve the tested layers, execution settings and revision',()=>{
