@@ -195,12 +195,19 @@ try {
       '-e','FERRULATCH_VERIFY_ALTERNATES='+env.FERRULATCH_VERIFY_ALTERNATES,'-e'];
     console.log(run(...probe,'FERRULATCH_RESET_PATH='+env.FERRULATCH_RESET_PATH,'client','node','/check-pages.mjs'));
     docker([...compose,...probe,'FERRULATCH_RESET_PATH=/missing','client','node','/check-pages.mjs'],undefined,/got HTTP 404/);
-    // Internal network and .invalid SMTP host force a safe transport failure.
-    for (let i=0; i<20; i++) {
-      if (sql("select count(*) from auth.mail_outbox where kind='signup' and attempts>0 and lease is null") === '1') break;
-      await new Promise(resolve => setTimeout(resolve,500));
+    // Two security notices precede the signup. Observe its complete retry
+    // state in a single snapshot before another worker lease can begin.
+    const signupRetry=()=>sql(`select count(*)=1 and bool_and(
+        l.email='queue@example.test' and l.purpose='signup' and m.attempts>0
+        and m.outcome is null and m.sealed is not null and m.lease is null
+        and m.next_attempt>now())
+      from auth.mail_outbox m left join auth.links l on l.digest=m.link_digest
+      where m.kind='signup'`)==='t';
+    const deadline=Date.now()+30000;
+    while(!signupRetry()) {
+      assert.ok(Date.now()<deadline,'Expected one encrypted signup retry with a future delivery time');
+      await new Promise(resolve=>setTimeout(resolve,250));
     }
-    assert.equal(sql("select count(*) from auth.mail_outbox where kind='signup' and attempts>0 and sealed is not null and lease is null"),'1');
     const operatorJob = (...args) => JSON.parse(run('run','--rm','--no-deps','operator',...args));
     const defaults = {revision:1,registration_open:true,password_min_chars:15,session_seconds:7200,login_limit:12};
     assert.deepEqual(operatorJob('policy-show'),defaults);

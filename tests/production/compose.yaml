@@ -1,5 +1,8 @@
 # Merge only with the production profile in a new, disposable project.
 services:
+  worker:
+    # Refuse STARTTLS on the worker itself without waiting for external DNS.
+    extra_hosts: ["mail.invalid=127.0.0.1"]
   studio:
     ports: !reset []
   proxy:
