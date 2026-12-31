@@ -16,6 +16,7 @@ struct Entry {
 
 pub struct FactorKeys(BTreeMap<i32, LessSafeKey>);
 
+// Historical key-check bytes and TOTP domain are durable data formats.
 const CHECK: &[u8] = b"FerruLatch MFA key check";
 const BAD_CONFIG: &str = "Invalid MFA key configuration";
 

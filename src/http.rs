@@ -63,6 +63,15 @@ pub fn routes(db: Db) -> Router<Db> {
         ))
 }
 pub(crate) fn session_cookie(h: &HeaderMap, prefix: &str) -> Result<Option<String>, Failure> {
+    let alternate = match prefix {
+        "ferrulatch=" => "authrook",
+        "authrook=" => "ferrulatch",
+        "__Host-ferrulatch=" => "__Host-authrook",
+        "__Host-authrook=" => "__Host-ferrulatch",
+        "__Host-ferrulatch-admin=" => "__Host-authrook-admin",
+        "__Host-authrook-admin=" => "__Host-ferrulatch-admin",
+        _ => return Err(Failure::SignInRequired),
+    };
     let mut token = None;
     for field in h.get_all(header::COOKIE) {
         let raw = field.to_str().map_err(|_| Failure::SignInRequired)?;
@@ -72,6 +81,9 @@ pub(crate) fn session_cookie(h: &HeaderMap, prefix: &str) -> Result<Option<Strin
         }
         for pair in raw.split(';').map(str::trim) {
             let name = pair.split('=').next().unwrap_or_default().trim_end();
+            if name == alternate {
+                return Err(Failure::SignInRequired);
+            }
             if name != prefix.trim_end_matches('=') {
                 continue;
             }

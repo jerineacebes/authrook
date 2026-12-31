@@ -7,19 +7,26 @@ export class AuthUnavailable extends Error {
   }
 }
 
-export function createAuth({ url, secure = true, timeoutMs = 3000, fetch: send = globalThis.fetch }) {
+export function createAuth({ url, secure = true, cookieProfile = 'ferrulatch', timeoutMs = 3000, fetch: send = globalThis.fetch }) {
   const target = new URL(url);
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password ||
       target.pathname !== '/' || target.search || target.hash) {
     throw new TypeError('Use a trusted HTTP(S) service origin');
   }
-  const name = secure ? '__Host-ferrulatch=' : 'ferrulatch=';
+  if (cookieProfile !== 'ferrulatch' && cookieProfile !== 'authrook')
+    throw new TypeError('Expected cookieProfile to be ferrulatch or authrook');
+  const legacy = secure ? '__Host-ferrulatch=' : 'ferrulatch=';
+  const current = secure ? '__Host-authrook=' : 'authrook=';
+  const name = cookieProfile === 'authrook' ? current : legacy;
   async function getUser(request) {
     const headers = request.headers;
     const raw = typeof headers.get === 'function' ? headers.get('cookie') : headers.cookie;
     if (typeof raw !== 'string' || /[^\t\x20-\x7e]|,/.test(raw)) return null;
     const cookies = raw.split(';').map(v => v.trim())
-      .filter(v => v.split('=', 1)[0].trimEnd() === name.slice(0, -1));
+      .filter(v => {
+        const key = v.split('=', 1)[0].trimEnd() + '=';
+        return key === legacy || key === current;
+      });
     if (cookies.length !== 1 || !cookies[0].startsWith(name) ||
         !/^[a-zA-Z0-9_-]{43}$/.test(cookies[0].slice(name.length))) return null;
     try {

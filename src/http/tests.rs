@@ -3,7 +3,19 @@ use tokio::time::timeout;
 
 #[test]
 fn session_cookie_requires_one_unambiguous_token() {
-    for prefix in ["ferrulatch=", "__Host-ferrulatch="] {
+    for prefix in [
+        "ferrulatch=",
+        "__Host-ferrulatch=",
+        "__Host-ferrulatch-admin=",
+        "authrook=",
+        "__Host-authrook=",
+        "__Host-authrook-admin=",
+    ] {
+        let other = if prefix.contains("authrook") {
+            prefix.replace("authrook", "ferrulatch")
+        } else {
+            prefix.replace("ferrulatch", "authrook")
+        };
         let token = identity::token();
         let valid = format!("{prefix}{token}");
         let mut h = HeaderMap::new();
@@ -17,6 +29,9 @@ fn session_cookie_requires_one_unambiguous_token() {
         h.append(header::COOKIE, valid.parse().unwrap());
         assert!(session_cookie(&h, prefix).is_err());
         for bad in [
+            format!("{other}{token}"),
+            format!("{valid}; {other}{token}"),
+            format!("{other}bad; {valid}"),
             format!("{valid}; {valid}"),
             format!("{valid}; {prefix}"),
             format!("{valid}, other=1"),

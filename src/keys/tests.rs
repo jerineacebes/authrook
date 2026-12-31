@@ -229,3 +229,47 @@ async fn exercise(db: &PgPool) -> Result<()> {
     original.register(db).await?;
     Ok(())
 }
+
+#[test]
+fn legacy_user_and_owner_records_are_readable() -> Result<()> {
+    let key = token();
+    let keys = FactorKeys::parse(&ring(&[(1, &key), (2, &token())]), true)?;
+    let id = Uuid::from_bytes(random());
+    let seed = random::<20>();
+    // These expectations intentionally do not call the production binding helpers.
+    let legacy = keys.seal(1, id.as_bytes(), &seed)?;
+    assert_eq!(keys.decrypt(id, 1, &legacy)?, seed);
+    let mut aad = b"FerruLatch:TOTP:".to_vec();
+    aad.extend_from_slice(&2_i32.to_be_bytes());
+    aad.extend_from_slice(id.as_bytes());
+    let versioned = keys.seal(2, &aad, &seed)?;
+    assert_eq!(keys.decrypt(id, 2, &versioned)?, seed);
+    let check = keys.seal(2, &2_i32.to_be_bytes(), b"FerruLatch MFA key check")?;
+    keys.check(2, &check)?;
+
+    let owner = studio::Authenticator::load(&key)?;
+    let pending = keys.seal(
+        1,
+        format!("FerruLatch:Studio:pending:{id}:proof").as_bytes(),
+        &seed,
+    )?;
+    assert!(owner.confirm(id, "proof", &pending, "")?.is_none());
+    assert!(owner.confirm(id, "wrong", &pending, "").is_err());
+    let active = keys.seal(
+        1,
+        format!("FerruLatch:Studio:active:{id}").as_bytes(),
+        &seed,
+    )?;
+    assert!(owner.check(id, &active, "", -1)?.is_none());
+    let (new_pending, _) = owner.begin(id, "proof")?;
+    assert_eq!(
+        keys.open(
+            1,
+            format!("FerruLatch:Studio:pending:{id}:proof").as_bytes(),
+            &new_pending
+        )?
+        .len(),
+        20
+    );
+    Ok(())
+}

@@ -1,7 +1,7 @@
 //! Only the operator chooses email destinations. The origin is validated
 //! separately and authenticated by the mail envelope.
+use crate::deployment::setting;
 use anyhow::{Result, bail, ensure};
-use std::env::{VarError, var};
 
 pub struct Pages {
     verify: Vec<String>,
@@ -39,10 +39,10 @@ pub fn validate_path(path: &str) -> Result<()> {
 impl Pages {
     pub fn load(production: bool) -> Result<Self> {
         let read = |name: &str, fallback: &str| -> Result<String> {
-            match var(name) {
-                Ok(value) => Ok(value),
-                Err(VarError::NotPresent) if !production => Ok(fallback.to_owned()),
-                Err(_) => bail!("Set {name} to an application path"),
+            match setting(name)? {
+                Some(value) => Ok(value),
+                None if !production => Ok(fallback.to_owned()),
+                None => bail!("Set {name} to an application path"),
             }
         };
         let mut pages = Self::new(
@@ -53,10 +53,9 @@ impl Pages {
             ("signup", "FERRULATCH_VERIFY_ALTERNATES"),
             ("reset", "FERRULATCH_RESET_ALTERNATES"),
         ] {
-            let list = match var(name) {
-                Ok(s) => s,
-                Err(VarError::NotPresent) => continue,
-                Err(e) => return Err(e.into()),
+            let list = match setting(name)? {
+                Some(s) => s,
+                None => continue,
             };
             if !list.is_empty() {
                 for path in list.split(',') {

@@ -15,6 +15,7 @@ ENV PATH=/usr/local/bin
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 LABEL org.opencontainers.image.source="https://github.com/jerineacebes/ferrulatch"
 LABEL org.opencontainers.image.licenses="MIT OR Apache-2.0"
+LABEL io.authrook.profiles="1"
 LABEL io.ferrulatch.cli="1" io.ferrulatch.schema="12"
 COPY LICENSE-* /usr/share/doc/ferrulatch/
 COPY --from=builder /ferrulatch /usr/local/bin/ferrulatch

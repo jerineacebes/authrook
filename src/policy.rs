@@ -57,6 +57,14 @@ mod tests {
         assert!(valid_password(&"🦀".repeat(128)));
         assert!(!valid_password(&"🦀".repeat(129)));
         assert!(!valid_password("  PASSWORDpassword  "));
+        for password in [
+            "FerruLatchPassword",
+            "AuthRookPassword",
+            "authrook1234567",
+            "AuthRookStudio123456",
+        ] {
+            assert!(!valid_password(password));
+        }
         assert!(!valid_password("correct horse battery staple"));
         assert!(valid_password(
             "a longer sentence with passwordpassword in it"

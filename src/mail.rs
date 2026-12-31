@@ -39,6 +39,11 @@ impl Sender {
     }
 }
 
+// A retry of a pre-upgrade job must use the original Message-ID.
+fn message_id(id: impl std::fmt::Display) -> String {
+    format!("<{id}@ferrulatch.invalid>")
+}
+
 const MAX_ATTEMPTS: i32 = 8;
 
 pub struct MailKeys {
@@ -96,6 +101,7 @@ impl MailKeys {
 }
 
 fn binding(id: Uuid, kind: &str, digest: &str, origin: &str) -> String {
+    // Existing encrypted envelopes authenticate this exact domain and field order.
     format!("FerruLatch:mail:v1:{id}:{kind}:{digest}:{origin}")
 }
 
@@ -334,7 +340,7 @@ impl Job {
         Ok(Message::builder()
             .from(from)
             .to(Mailbox::new(None, email.parse()?))
-            .message_id(Some(format!("<{}@ferrulatch.invalid>", self.id)))
+            .message_id(Some(message_id(self.id)))
             .subject(subject)
             .body(body)?)
     }
@@ -421,9 +427,9 @@ async fn send_test(
             .from(sender.from.clone())
             .to(recipient.clone())
             .subject(format!("[Test] {}", template.subject))
-            .message_id(Some(format!("<{id}@ferrulatch.invalid>")))
+            .message_id(Some(message_id(id)))
             .body(format!(
-                "FerruLatch Studio test. This link cannot be used to sign in.\n\n{preview}"
+                "AuthRook Studio test. This link cannot be used to sign in.\n\n{preview}"
             ))?)
     };
     let outcome = match build() {
@@ -602,7 +608,9 @@ mod tests {
         let origin = "https://example.test";
         let digest = ferrulatch::digest(&token);
         let plain = serde_json::to_vec(&("legacy@example.test", &token, "/old"))?;
-        let sealed = keys.seal(binding(id, "reset", &digest, origin).as_bytes(), plain)?;
+        let historical = format!("FerruLatch:mail:v1:{id}:reset:{digest}:{origin}");
+        let sealed = keys.seal(historical.as_bytes(), plain)?;
+        assert_eq!(message_id(id), format!("<{id}@ferrulatch.invalid>"));
         let mut job = Job {
             id,
             lease: id,

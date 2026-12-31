@@ -1,3 +1,4 @@
+//! Pending and active owner bindings are persisted formats independent of product naming.
 //! Studio uses a distinct encryption key and never reads Core's user tables.
 use super::*;
 use totp_rs::Secret;

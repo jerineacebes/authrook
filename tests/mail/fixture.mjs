@@ -57,7 +57,7 @@ if (command === 'request') {
             const link=content.split(origin+'/approved#')[1]?.split(/\s/)[0];
             if(mode==='probe') {
               assert.ok(link==='studio-test' && !/#[\w-]{43}/.test(content));
-              assert.ok(content.includes('[Test]'));
+              assert.ok(content.includes('[Test]') && content.includes('AuthRook Studio test.'));
             } else {
               assert.ok(/^[\w-]{43}$/.test(link));
             }
@@ -76,7 +76,7 @@ if (command === 'request') {
           const path = mode==='original' ? '/account/activate' : '/new/verify';
           const token = message.replaceAll('=\r\n','').split(origin+path+'#')[1]?.split(/\s/)[0];
           assert.ok(/^[\w-]{43}$/.test(token),'Unexpected link destination or token');
-          assert.ok(id && token,'Expected message ID and link');
+          assert.ok(id?.endsWith('@ferrulatch.invalid>') && token,'Expected stable message ID and link');
           if(mode==='duplicate') {
             assert.ok(readFileSync('/tmp/id','utf8')===id,'Changed message ID');
             assert.ok(readFileSync('/tmp/token','utf8')===token,'Changed token');

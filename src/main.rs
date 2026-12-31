@@ -70,10 +70,14 @@ fn load_config() -> anyhow::Result<Config> {
         local != production,
         "Development requires loopback. Set FERRULATCH_ENV=production for an external HTTPS origin"
     );
-    let cookie = if origin.starts_with("https://") {
-        "__Host-ferrulatch="
-    } else {
-        "ferrulatch="
+    let cookie = match (
+        deployment::authrook_cookies()?,
+        origin.starts_with("https://"),
+    ) {
+        (true, true) => "__Host-authrook=",
+        (true, false) => "authrook=",
+        (false, true) => "__Host-ferrulatch=",
+        (false, false) => "ferrulatch=",
     };
     let mfa = deployment::secret("FERRULATCH_KEY")?;
     let mail = deployment::secret("FERRULATCH_MAIL_KEY")?;
@@ -203,6 +207,7 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> anyhow::Result<Comma
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cmd = command()?;
+    deployment::validate_aliases()?;
     if matches!(cmd, Command::BenchmarkPassword) {
         return ferrulatch::benchmark_password().await;
     }
