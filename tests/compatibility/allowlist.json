@@ -1,0 +1,136 @@
+[
+  {
+    "action": "preserve",
+    "owner": "Core",
+    "reason": "SQLx verifies every applied migration byte.",
+    "until": "Permanent for existing migration history.",
+    "paths": {
+      "migrations/0001_auth.sql": [
+        "FerruLatch"
+      ]
+    }
+  },
+  {
+    "action": "preserve",
+    "owner": "Core",
+    "reason": "Key checks, factor and grant bindings and writer locks must match old readers.",
+    "until": "A reviewed format and writer migration retires all old records and binaries.",
+    "paths": {
+      "src/keys.rs": [
+        "FerruLatch MFA key check",
+        "FerruLatch:TOTP:",
+        "pg_advisory_xact_lock(647522, 1)",
+        "pg_advisory_xact_lock_shared(647522, 1)"
+      ],
+      "src/factor.rs": [
+        "FerruLatch:setup:v1:{id}:{digest}:{}"
+      ],
+      "src/studio.rs": [
+        "FerruLatch:Studio:pending:{id}:{grant_digest}",
+        "FerruLatch:Studio:active:{id}"
+      ]
+    }
+  },
+  {
+    "action": "preserve",
+    "owner": "Mail",
+    "reason": "Existing jobs require the exact envelope binding and stable retry IDs.",
+    "until": "All legacy envelopes expire and the retry and rollback windows close.",
+    "paths": {
+      "src/mail.rs": [
+        "FerruLatch:mail:v1:{id}:{kind}:{digest}:{origin}",
+        "@ferrulatch.invalid"
+      ]
+    }
+  },
+  {
+    "action": "preserve",
+    "owner": "Security",
+    "reason": "Previously blocked passwords remain blocked.",
+    "until": "A successor policy covers these exact values.",
+    "paths": {
+      "src/common-passwords-v1.txt": [
+        "ferrulatch12345",
+        "ferrulatch123456",
+        "ferrulatchpassword"
+      ]
+    }
+  },
+  {
+    "action": "preserve",
+    "owner": "Release",
+    "reason": "Historical attribution under the MIT license.",
+    "until": "Permanent unless authorized by the rights holder.",
+    "paths": {
+      "LICENSE-MIT": [
+        "Copyright (c) 2026 FerruLatch contributors"
+      ]
+    }
+  },
+  {
+    "action": "transition-only",
+    "owner": "Core and SDK",
+    "reason": "Old sessions must remain usable in the legacy profile.",
+    "until": "An announced session cutover invalidates the old family.",
+    "paths": {
+      "src/admin.rs": [
+        "__Host-ferrulatch-admin="
+      ],
+      "src/main.rs": [
+        "__Host-ferrulatch=",
+        "\"ferrulatch=\""
+      ],
+      "packages/server/index.js": [
+        "__Host-ferrulatch=",
+        "'ferrulatch='"
+      ]
+    }
+  },
+  {
+    "action": "transition-only",
+    "owner": "Studio",
+    "reason": "Sign out tabs running the previous UI.",
+    "until": "The previous client support window ends.",
+    "paths": {
+      "src/admin/dashboard/studio.mjs": [
+        "ferrulatch.studio"
+      ]
+    }
+  },
+  {
+    "action": "transition-only",
+    "owner": "CLI",
+    "reason": "Locate installed projects and identify compatible rollback images.",
+    "until": "Legacy upgrades and rollback images are retired.",
+    "paths": {
+      "packages/cli/project.js": [
+        ".ferrulatch",
+        "ferrulatch-"
+      ],
+      "packages/cli/stack.js": [
+        "io.ferrulatch.cli",
+        "io.ferrulatch.schema"
+      ],
+      ".gitignore": [
+        "/.ferrulatch/"
+      ]
+    }
+  },
+  {
+    "action": "preserve",
+    "owner": "CLI",
+    "reason": "Historical inputs for upgrade and tamper detection tests. Only these exact fixture hashes qualify.",
+    "until": "Support for the corresponding upgrade paths ends.",
+    "paths": {
+      "tests/legacy-cli.yaml": [
+        "ferrulatch"
+      ],
+      "tests/outbox-cli.yaml": [
+        "ferrulatch"
+      ],
+      "tests/compatibility/schema12-cli.yaml": [
+        "ferrulatch"
+      ]
+    }
+  }
+]

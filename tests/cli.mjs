@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { checkpoint } from './compatibility/installation.mjs';
 import { totp } from './totp.mjs';
 
 const image=process.env.TEST_IMAGE||'ferrulatch:local';
@@ -47,14 +48,17 @@ async function api(name,body,status=200,cookie='') {
   assert.equal(res.status,status,name+' got HTTP '+res.status);
   return {...await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]};
 }
-async function link(email,page,base=origin) {
+async function link(email,page,base=origin,expectedText='') {
   const mail='http://127.0.0.1:'+mailPort+'/api/v1/';
   for(let i=0;i<60;i++) {
     const {messages}=await (await fetch(mail+'messages')).json();
     for(const m of messages.filter(m=>m.To[0].Address===email)) {
       const {Text}=await (await fetch(mail+'message/'+m.ID)).json();
       const token=Text.split(base+page+'#')[1]?.trim();
-      if(token && /^[\w-]{43}$/.test(token)) return token;
+      if(token && /^[\w-]{43}$/.test(token)) {
+        assert.ok(Text.includes(expectedText),'Expected saved email template');
+        return token;
+      }
     }
     await sleep(250);
   }
@@ -205,7 +209,9 @@ async function fresh() {
   await admin('confirm',{grant:setup.grant,code:totp(setup.secret,-1),password:ownerPassword});
   const adminSession=await admin('login',{password:ownerPassword,code:totp(setup.secret)});
   assert.equal((await admin('me',undefined,adminSession.cookie)).data.role,'owner');
-  assert.ok((await login(session.data.codes[0])).cookie);
+  const revoked=(await login(session.data.codes[0])).cookie;
+  assert.ok(revoked);
+  await api('logout',{},200,revoked);
   await cli('studio','disable');
   await cli('studio','disable');
   await assert.rejects(admin('me',undefined,adminSession.cookie));
@@ -223,10 +229,15 @@ async function fresh() {
   assert.equal(settings().FERRULATCH_IMAGE,image);
   await api('me',undefined,200,session.cookie);
   failPage=false;
+  const installation=await checkpoint({docker,compose,sql,api,link,verify,settings,revoked,
+    spent:{email,password,code:session.data.codes[0]}});
   await cli('upgrade','--image',tag);
+  await installation.check();
+  await installation.redeem();
   assert.deepEqual(hits.slice(-2),[verify,reset]);
   assert.equal(settings().FERRULATCH_IMAGE,tag);
   await cli('upgrade','--image',tag);
+  await installation.check();
   const runningImage=()=>docker(['inspect','--format','{{.Image}}',docker(compose('ps','-q','auth'))]);
   assert.equal(runningImage(),docker(['image','inspect','--format','{{.Id}}',tag]));
   await api('logout-all',{},200,session.cookie);
@@ -238,6 +249,8 @@ async function fresh() {
   assert.equal(runningImage(),docker(['image','inspect','--format','{{.Id}}',image]));
   await api('me',undefined,401,session.cookie);
   await admin('me',undefined,adminSession.cookie,401);
+  await installation.check();
+  console.log('PASS schema 12 identity, spent recovery, revocation, pending MFA, custom mail and encrypted retry across upgrade');
   await api('reset-password',{token:freshReset,password:randomUUID()});
   await assert.rejects(cli('rollback'),/No previous/);
   console.log('PASS blocked redirect, compatible upgrade, repeat deployment, retained reset link and rollback without session revival');

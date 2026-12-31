@@ -1,0 +1,29 @@
+{
+  "base": "1cb977465521e8d95da559042721107d2b45dbd8",
+  "migrations": {
+    "0001_auth.sql": "177aaade1dc89ec2e39b3739b72737e7d791d0c1d70227046e1fbae2dbd89e0c",
+    "0002_factor_keys.sql": "174180230f8765b26a2847580b6b079e23b6a67afe4a04eb78e948f50960f841",
+    "0003_mail_outbox.sql": "43eb8183944ceb044aeb27caec1371859a8aeebc2cd5f680112f99742097ccfc",
+    "0004_mfa_grants.sql": "b2eaec4b8521208eb0f60e74baeeabe23049fc46b220be6b42bc1a6322dea738",
+    "0005_headless.sql": "5c793b09d1f026c416df39cc198af908cfd74ddacd7273d837ae28b119d8e70b",
+    "0006_account_lifecycle.sql": "6bf51f91f3c1cb7b4ec600e052cb5cdbeb6aeeee7ea3c03d7aa85a1fec4ecbd4",
+    "0007_policies.sql": "1d9f44470a579f6ceac17e8fc7db53fbc116e152f0dce66353ef45ff47613bc7",
+    "0008_studio.sql": "12d0f90c74359d8dfc8ff519f0fd363e384bc1049f36df9144832e9829d42da4",
+    "0009_management.sql": "4f55dd6d0d61da5235d362df026ab4eb6b4fc874f4b02c09f13ef9f3f1971796",
+    "0010_overview.sql": "2129304eaba4b6c6271e90b2f38b28158981c45f00e82013405bb1c1ed516eab",
+    "0011_email_settings.sql": "b09f5661d5fb7854388b1f12b088e8519ef18b3aa32bb836b773042931f0c8ca",
+    "0012_monitoring.sql": "6aeab5ea051fd7394d1af21e68c27f9b511ce20bb7443ed8e83dfd7f2e6cc14b"
+  },
+  "compose": {
+    "subnet": "10.234.10.0/24",
+    "stock": "e4a66be4bb1d8ef56b276b4ae11618c301c687c405aae0f270a256891ca0a1e2",
+    "custom": "6fb20d1c58783f1c76b26eeddd4d467437111e0ff428691525aae8a449e26803",
+    "normalized": "4dfbe6211cabee1bff4f18f06750cf0d8bac8c50566f8e5c610b0b14f21e8872",
+    "historical": {
+      "legacy": "fefc7e127eec5f6f868b26ce3af64e29b8b1ef4a5ebe6559c8199768a9f05356",
+      "outbox": "a828a5330d2eaca0e1a320706bcd91069d4874a66960560a45071a0e847a5775",
+      "headless": "15b5dfdcbd1b0a4e9c0e181ebc5db75579a4f9759578cb6955ed63bb318ecc57",
+      "studio": "7b07cdc47c99cb7cd2eda25dab99ae248287832030f9b6891a0922c626980dad"
+    }
+  }
+}
