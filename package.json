@@ -9,8 +9,11 @@
     "studio:bootstrap": "node packages/cli/bin.js studio bootstrap",
     "samples": "node packages/cli/bin.js samples",
     "stop": "node packages/cli/bin.js stop",
-    "test": "node --test tests/packages.test.mjs tests/studio.test.mjs tests/local.test.mjs",
-    "packaging": "node scripts/pack.mjs"
+    "test": "node --test tests/packages.test.mjs tests/studio.test.mjs tests/qualification.test.mjs tests/local.test.mjs",
+    "packaging": "node scripts/pack.mjs",
+    "qualify": "node tests/qualification/run.mjs",
+    "security": "node scripts/security.mjs",
+    "evidence": "node scripts/evidence.mjs"
   },
   "devDependencies": {
     "jsdom": "^29.1.1"

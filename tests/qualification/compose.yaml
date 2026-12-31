@@ -1,0 +1,80 @@
+# No published ports, external mail, host data or deployment credentials.
+x-process: &process
+  image: ${TEST_IMAGE:?}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  mem_limit: 512m
+  pids_limit: 128
+x-core: &core
+  <<: *process
+  environment:
+    PUBLIC_ORIGIN: http://localhost:8080
+    DATABASE_URL: postgres://ferrulatch_runtime:${KEY_DB}@${DB_HOST}/${DB_NAME}
+    FERRULATCH_KEY: ${KEY_USER}
+    FERRULATCH_MAIL_KEY: ${KEY_MAIL}
+
+services:
+  db:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_PASSWORD: ${KEY_DB}
+    healthcheck:
+      test: ["CMD","pg_isready","-h","127.0.0.1","-U","postgres"]
+      interval: 1s
+      retries: 40
+  standby:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    user: postgres
+    environment:
+      PGPASSWORD: ${KEY_DB}
+    entrypoint: [sh, -ec]
+    command:
+      - |
+        pg_basebackup -c fast -h db -U postgres -D "$$PGDATA" -R -X stream
+        chmod 700 "$$PGDATA"
+        exec postgres -D "$$PGDATA"
+  migrate:
+    <<: *process
+    command: [migrate]
+    environment:
+      DATABASE_URL: postgres://postgres:${KEY_DB}@db/postgres
+  core: *core
+  peer: *core
+  client:
+    image: node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+    command: [sleep, infinity]
+    tmpfs: [/tmp]
+    volumes:
+      - ./client.mjs:/client.mjs:ro
+      - ./metrics.mjs:/metrics.mjs:ro
+      - ../../packages/cli/totp.js:/totp.mjs:ro
+  admin:
+    <<: *process
+    network_mode: service:client
+    command: [admin-serve]
+    environment:
+      DATABASE_URL: postgres://ferrulatch_admin:${KEY_DB}@${DB_HOST}/${DB_NAME}
+      FERRULATCH_ADMIN_KEY: ${KEY_ADMIN}
+      PUBLIC_ORIGIN: http://localhost:8080
+      ADMIN_ORIGIN: https://studio.localhost:9443
+  worker:
+    <<: *process
+    command: [worker]
+    environment:
+      DATABASE_URL: postgres://ferrulatch_worker:${KEY_DB}@${DB_HOST}/${DB_NAME}
+      PUBLIC_ORIGIN: http://localhost:8080
+      FERRULATCH_MAIL_KEY: ${KEY_MAIL}
+      SMTP_MODE: capture
+      SMTP_HOST: mail
+      SMTP_FROM: capture@example.test
+  mail:
+    image: axllent/mailpit:v1.27@sha256:e22dce5b36f93c77082e204a3942fb6b283b7896e057458400a4c88344c3df68
+    environment:
+      MP_MAX_MESSAGES: "100"
+networks:
+  default:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${TEST_SUBNET:?}
