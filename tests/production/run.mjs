@@ -267,28 +267,30 @@ try {
     assert.ok(bootstrap.length===43);
     assert.ok(!sql("select digest from studio.tickets").includes(bootstrap));
     studio('setup',bootstrap);
-    // Use a separate gateway address for the settings checks. Pass only the
-    // synthetic session over stdin, never as a command argument.
+    // Give management and authentication separate gateway budgets. Even
+    // with no refill, each stays below the 40 POST burst. Reserve the second
+    // address for explicit throttling tests. Pass the session only on stdin.
     const session=run('exec','-T','client','node','-e',"process.stdout.write(require('/tmp/owner.json').cookie)");
-    console.log(docker([...compose,'exec','-T','third','node','/studio.mjs','settings'],session));
+    const management=phase=>console.log(docker([...compose,'exec','-T','third','node','/studio.mjs',phase],session));
+    management('settings');
     sql(`insert into auth.users(email,verified_at) values ('manage@example.test',now());
       insert into auth.passwords(user_id,phc) select id,'private_marker' from auth.users where email='manage@example.test';
       insert into auth.sessions(token,user_id,expires,mfa)
         select 'private_marker_'||n,id,now()+interval '1 hour',true from auth.users,generate_series(1,2) n
         where email='manage@example.test';
       alter table auth.events add constraint blocked_action check(event<>'disable-user') not valid;`);
-    studio('rollback');
+    management('rollback');
     sql('alter table auth.events drop constraint blocked_action');
     assert.equal(sql("select count(*) from auth.sessions where token like 'private_marker_%'"),'2');
     assert.equal(operatorJob('health-status').database,'reachable');
     sql("set role ferrulatch_maintenance; select auth.backup_completed(now()-interval '1 hour')");
-    studio('manage');
+    management('manage');
     for(let n=0;n<20;n++) {
       if(sql("select count(*) from auth.links where email='manage@example.test'")==='1') break;
       await new Promise(resolve=>setTimeout(resolve,400));
     }
     assert.equal(sql("select count(*) from auth.links l join auth.mail_outbox m on l.digest=m.link_digest where l.email='manage@example.test' and m.sealed is not null"),'1');
-    studio('lifecycle');
+    management('lifecycle');
     assert.equal(sql("select count(*) from auth.users where email='manage@example.test'"),'0');
     docker([...compose,'run','--rm','--no-deps','operator','admin-bootstrap'],undefined,/state does not allow/);
     assert.equal(sql('select count(*) from studio.codes'),'8');

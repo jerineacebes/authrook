@@ -136,13 +136,13 @@ if(mode==='expired'){
   assert.ok(!JSON.stringify(history).includes(edit.template.subject));
   console.log('PASS email validation, approved paths, revision race, test limits and redacted audit');
 } else if(mode==='rollback'){
-  const {cookie}=state();
+  const cookie=readFileSync(0,'utf8');
   const subject=(await api('users/search',{email:'manage@example.test'},cookie)).data;
   const failed=await api('users/'+subject.id+'/disable',{revision:subject.revision},cookie,503);
   assert.equal(failed.code,'unavailable');
   assert.equal((await api('users/'+subject.id,undefined,cookie)).data.disabledAt,null);
 } else if(mode==='manage'){
-  const {cookie}=state();
+  const cookie=readFileSync(0,'utf8');
   const get=async path=>(await api(path,undefined,cookie)).data;
   const overview=await get('overview');
   assert.ok(overview.users>=2 && overview.sessions>=2 && overview.mfa>=1);
@@ -208,7 +208,7 @@ if(mode==='expired'){
     e.actorId===owner && e.subject===target.id && e.action==='request-reset'));
   console.log('PASS bounded user and session reads, redaction, policy race, audit actor and health');
 } else if(mode==='lifecycle'){
-  const {cookie}=state();
+  const cookie=readFileSync(0,'utf8');
   const subject=(await api('users/search',{email:'manage@example.test'},cookie)).data;
   const path='users/'+subject.id;
   const read=async ()=>(await api(path,undefined,cookie)).data;
