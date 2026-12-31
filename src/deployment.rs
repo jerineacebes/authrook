@@ -86,7 +86,7 @@ fn is_operator(cmd: &super::Command) -> bool {
     use super::Command::*;
     matches!(
         cmd,
-        HealthStatus | Account(..) | PolicySet(_) | PolicyShow | AuditHistory(_)
+        HealthStatus | Account(..) | PolicySet(_) | PolicyShow | AuditHistory(_) | AdminControl(_)
     )
 }
 
@@ -102,6 +102,37 @@ pub(super) async fn check_role(db: &PgPool, cmd: &super::Command) -> Result<()> 
         safe,
         "Production requires TLS and an unprivileged PostgreSQL login"
     );
+    if matches!(cmd, super::Command::AdminServe) {
+        let isolated: bool = sqlx::query_scalar(
+            "select
+             not has_database_privilege(current_database(),'CREATE,TEMP')
+             and not has_schema_privilege('public','CREATE')
+             and not has_schema_privilege('auth','USAGE,CREATE')
+             and not has_schema_privilege('studio','CREATE')
+             and has_schema_privilege('studio','USAGE')
+             and has_function_privilege('studio.record_event(text)','EXECUTE')
+             and has_function_privilege('studio.users_page(uuid,integer,uuid,text)','EXECUTE')
+             and has_function_privilege('studio.sessions_page(uuid,integer,uuid)','EXECUTE')
+             and has_function_privilege('studio.change_account(uuid,bigint,text,uuid)','EXECUTE')
+             and has_function_privilege('studio.change_policy(bigint,boolean,integer,integer,integer)','EXECUTE')
+             and has_function_privilege('studio.view_policy()','EXECUTE')
+             and has_function_privilege('studio.filtered_history(bigint,bigint,text,text,text,uuid,integer)','EXECUTE')
+             and has_function_privilege('studio.mail_report()','EXECUTE')
+             and has_function_privilege('studio.health()','EXECUTE')
+             and has_function_privilege('studio.overview()','EXECUTE')
+             and has_function_privilege('studio.email_settings()','EXECUTE')
+             and has_function_privilege('studio.save_email(text,bigint,text,text,text)','EXECUTE')
+             and has_function_privilege('studio.request_test(text,bigint)','EXECUTE')
+             and not has_function_privilege('studio.control(text,text)','EXECUTE')
+             and not has_table_privilege('studio.tickets','INSERT,UPDATE')
+             and has_column_privilege('studio.owner','sealed','UPDATE')
+             and has_column_privilege('studio.sessions','digest','INSERT')",
+        )
+        .fetch_one(db)
+        .await?;
+        ensure!(isolated, "Invalid Studio permissions");
+        return Ok(());
+    }
     if !matches!(cmd, super::Command::Migrate) {
         let (account,policy,history):(bool,bool,bool) = sqlx::query_as(
             "select has_function_privilege('auth.manage_account(uuid,text)','EXECUTE'),

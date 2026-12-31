@@ -10,6 +10,7 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 mod factor;
 mod policy;
+pub mod studio;
 pub use policy::{PasswordRejected, Policy, acceptable_password, policy};
 mod keys;
 pub use factor::{Factor, begin_setup, confirm_setup, regenerate_codes, second_factor};

@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::{env::var, net::SocketAddr, sync::OnceLock, time::Duration};
 use uuid::Uuid;
+mod admin;
 mod deployment;
 mod http;
 mod mail;
@@ -136,6 +137,8 @@ enum Command {
     Verify,
     Activate(i32),
     Rotate(i64),
+    AdminServe,
+    AdminControl(String),
     BenchmarkPassword,
     HealthStatus,
     PolicyShow,
@@ -165,6 +168,10 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> anyhow::Result<Comma
         ("delete-user", Some(id), Some(flag)) if flag == "--confirm-delete" => {
             Command::Account(name, id.parse()?)
         }
+        ("admin-serve", None, None) => Command::AdminServe,
+        ("admin-bootstrap" | "admin-recovery" | "admin-revoke", None, None) => {
+            Command::AdminControl(name)
+        }
         ("benchmark-password", None, None) => Command::BenchmarkPassword,
         ("health-status", None, None) => Command::HealthStatus,
         ("policy-show", None, None) => Command::PolicyShow,
@@ -188,7 +195,7 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> anyhow::Result<Comma
             Command::Rotate(size.map(|v| v.parse()).transpose()?.unwrap_or(100))
         }
         _ => anyhow::bail!(
-            "Expected health-status, policy-show, policy-set REVISION SETTING=VALUE..., audit-history [BEFORE_ID], benchmark-password, serve, worker, mail-status, migrate, key-status, verify-keys, activate-key ID, rotate-keys [BATCH_SIZE], disable-user UUID, reactivate-user UUID, revoke-sessions UUID, revoke-credentials UUID or delete-user UUID --confirm-delete"
+            "Expected admin-serve, admin-bootstrap, admin-recovery, admin-revoke, health-status, policy-show, policy-set REVISION SETTING=VALUE..., audit-history [BEFORE_ID], benchmark-password, serve, worker, mail-status, migrate, key-status, verify-keys, activate-key ID, rotate-keys [BATCH_SIZE], disable-user UUID, reactivate-user UUID, revoke-sessions UUID, revoke-credentials UUID or delete-user UUID --confirm-delete"
         ),
     })
 }
@@ -201,7 +208,7 @@ async fn main() -> anyhow::Result<()> {
     }
     if matches!(cmd, Command::AccountHelp) {
         println!(
-            "disable-user UUID\nreactivate-user UUID\nrevoke-sessions UUID\nrevoke-credentials UUID\ndelete-user UUID --confirm-delete\npolicy-show\npolicy-set REVISION SETTING=VALUE...\naudit-history [BEFORE_ID]\nhealth-status"
+            "disable-user UUID\nreactivate-user UUID\nrevoke-sessions UUID\nrevoke-credentials UUID\ndelete-user UUID --confirm-delete\npolicy-show\npolicy-set REVISION SETTING=VALUE...\naudit-history [BEFORE_ID]\nhealth-status\nadmin-bootstrap\nadmin-recovery\nadmin-revoke"
         );
         return Ok(());
     }
@@ -233,6 +240,8 @@ async fn main() -> anyhow::Result<()> {
             sqlx::migrate!().run(&db).await?;
             return Ok(());
         }
+        Command::AdminServe => return admin::serve(db, production).await,
+        Command::AdminControl(action) => return admin::control(&db, &action).await,
         Command::HealthStatus => {
             let health: Value = sqlx::query_scalar("select auth.service_health()")
                 .fetch_one(&db)
