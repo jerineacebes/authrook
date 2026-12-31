@@ -24,6 +24,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0 # Build the pinned schema 12 upgrade source.
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
@@ -61,9 +62,18 @@ jobs:
           node init.mjs
           docker compose build auth
           docker compose up --no-build --wait
+          node init.mjs --pin-project
           TEST_SDK=1 node tests/smoke.mjs
       - name: Rehearse the packaged CLI, Studio, upgrade and rollback
-        run: node tests/cli.mjs
+        run: |
+          set -euo pipefail
+          baseline="$(mktemp -d)"
+          git archive 1cb977465521e8d95da559042721107d2b45dbd8 | tar -x -C "$baseline"
+          (cd "$baseline" && env -u GITHUB_REF_TYPE npm run packaging)
+          export TEST_BASELINE_IMAGE=ferrulatch:baseline-1cb9774
+          export TEST_BASELINE_CLI="$baseline/dist/ferrulatch-0.1.0-alpha.1.tgz"
+          docker build -t "$TEST_BASELINE_IMAGE" "$baseline"
+          node tests/cli.mjs
       - name: Test worker restarts and SMTP outcomes
         run: node tests/mail/run.mjs
       - name: Rehearse production TLS, ingress and database grants

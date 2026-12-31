@@ -8,9 +8,9 @@ import { totp } from '../totp.mjs';
 const baseline=JSON.parse(readFileSync(new URL('baseline.json',import.meta.url)));
 
 export async function checkpoint({docker,compose,sql,api,link,verify,settings,revoked,spent}) {
-  const email='pending@example.test';
+  const email='pending@example.test',password=randomUUID();
   await api('signup',{email});
-  const {enrollment}=(await api('verify',{token:await link(email,verify),password:randomUUID()})).data;
+  const {enrollment}=(await api('verify',{token:await link(email,verify),password})).data;
   assert.ok(enrollment.secret && enrollment.grant);
   assert.equal(sql("select count(*) from auth.mfa_grants where purpose='enroll'"),'1');
   assert.equal(sql('select count(*) from auth.factors where confirmed'),'1');
@@ -77,6 +77,7 @@ export async function checkpoint({docker,compose,sql,api,link,verify,settings,re
       const confirmed=await api('mfa/confirm',{grant,code:totp(secret)});
       assert.ok(confirmed.cookie && confirmed.data.codes.length===8);
       assert.equal(sql('select count(*) from auth.factors where confirmed'),'2');
+      return {email,password,secret,cookie:confirmed.cookie};
     }
   };
 }

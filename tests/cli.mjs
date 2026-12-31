@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { request } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -12,15 +12,19 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { checkpoint } from './compatibility/installation.mjs';
 import { totp } from './totp.mjs';
 
+const baseline=process.env.TEST_BASELINE_CLI;
+let binary='package/bin.js',directory='.ferrulatch';
 const image=process.env.TEST_IMAGE||'ferrulatch:local';
 const tag='ferrulatch-cli-test:'+randomBytes(8).toString('hex');
 const version=JSON.parse(readFileSync('packages/cli/package.json')).version;
 const cwd=mkdtempSync(join(tmpdir(),'fl-cli-'));
-const read=name=>readFileSync(join(cwd,name),'utf8');
+const read=name=>readFileSync(join(cwd,name.replace(/^\.ferrulatch\//,directory+'/')),'utf8');
 const env=()=>read('.ferrulatch/.env');
 const settings=()=>Object.fromEntries(env().trim().split(/\r?\n/).filter(Boolean).map(s=>s.split('=')));
-const docker=(args,input)=>execFileSync('docker',args,{cwd,input,encoding:'utf8',stdio:'pipe',timeout:120000}).trim();
-const compose=(...args)=>['compose','-p',settings().COMPOSE_PROJECT_NAME,'--env-file','.ferrulatch/.env','-f','.ferrulatch/compose.yaml',...args];
+const docker=(args,input)=>execFileSync('docker',args,{cwd,input,encoding:'utf8',stdio:'pipe',timeout:120000,
+  env:directory==='.authrook' && args[0]==='compose'?
+    {...process.env,...Object.fromEntries(Object.entries(settings()).map(([k,v])=>[k.replace(/^AUTHROOK_/,'FERRULATCH_'),v]))}:process.env}).trim();
+const compose=(...args)=>['compose','-p',settings().COMPOSE_PROJECT_NAME,'--env-file',directory+'/.env','-f',directory+'/compose.yaml',...args];
 const sql=input=>docker(compose('exec','-T','db','psql','-XqAt','-U','ferrulatch','-d','ferrulatch','-v','ON_ERROR_STOP=1'),input);
 const subnet='10.242.'+randomInt(1,255)+'.0/24';
 const port=randomInt(22000,37000), mailPort=port+1, studioPort=port+2;
@@ -38,8 +42,8 @@ await new Promise(done=>server.listen(0,'127.0.0.1',done));
 const origin='http://127.0.0.1:'+server.address().port;
 const pages=['--origin',origin,'--verify-path',verify,'--reset-path',reset];
 function cli(...args) {
-  return new Promise((resolve,reject)=>execFile(process.execPath,['package/bin.js',...args],{
-    cwd,timeout:150000,env:{...process.env,CAROOT:join(cwd,'unused-ca'),AUTH_PORT:'1',STUDIO_PORT:'1',FERRULATCH_IMAGE:'untrusted:wrong'},
+  return new Promise((resolve,reject)=>execFile(process.execPath,[binary,...args],{
+    cwd,timeout:150000,env:{...process.env,CAROOT:join(cwd,'unused-ca'),AUTH_PORT:'1',STUDIO_PORT:'1',FERRULATCH_IMAGE:'untrusted:wrong',AUTHROOK_IMAGE:'untrusted:wrong',AUTHROOK_COOKIE_PROFILE:'invalid'},
   },(err,out,stderr)=>err?reject(Error('CLI '+args[0]+' failed. '+stderr)):resolve(out.trim())));
 }
 async function api(name,body,status=200,cookie='') {
@@ -108,12 +112,15 @@ async function demoFlow(demo) {
 async function local() {
   const demoPort=port+3;
   const demo='http://localhost:'+demoPort;
-  const args=['start','--studio','--demo','--samples','--subnet',subnet,'--image',image,
+  directory='.authrook';
+  const args=['start','--profile','authrook','--studio','--demo','--samples','--subnet',subnet,'--image',image,
     '--port',String(port),'--mail-port',String(mailPort),'--studio-port',String(studioPort),'--demo-port',String(demoPort)];
   const logs=await cli(...args);
   assert.doesNotMatch(logs,/[\w-]{43}/);
   assert.equal(settings().STUDIO_TLS,'self-signed');
   assert.equal(settings().PUBLIC_ORIGIN,demo);
+  assert.equal(settings().AUTHROOK_COOKIE_PROFILE,'authrook');
+  assert.ok(!existsSync(join(cwd,'.ferrulatch')));
   const cert=read('.ferrulatch/tls/cert.pem');
   writeFileSync(join(cwd,'cert.pem'),cert);
   const state=read('.ferrulatch/samples.json');
@@ -155,12 +162,16 @@ async function local() {
   const codes=(await admin('confirm',{grant:setup.grant,code:totp(setup.secret,-1),password:owner})).data.codes;
   assert.equal(codes.length,8);
   const session=await admin('login',{password:owner,code:totp(setup.secret)});
+  assert.ok(session.cookie.startsWith('__Host-authrook-admin='));
+  await admin('me',undefined,session.cookie+'; '+session.cookie.replace('authrook','ferrulatch'),401);
   const samples=await cli('samples');
   const code=samples.split('\n').find(line=>line.startsWith(email+' ')).trim().split(/\s+/).at(-1);
   const login=await fetch(demo+'/api/auth/login',{method:'POST',headers:{origin:demo,'content-type':'application/json'},
     body:JSON.stringify({email,password:user.password,code})});
   assert.equal(login.status,200);
   const cookie=login.headers.get('set-cookie').split(';')[0];
+  assert.ok(cookie.startsWith('authrook='));
+  assert.equal((await fetch(demo+'/api/auth/me',{headers:{cookie:cookie+'; '+cookie.replace('authrook','ferrulatch')}})).status,401);
   assert.equal((await (await fetch(demo+'/api/auth/me',{headers:{cookie}})).json()).data.email,email);
   await cli('stop');
   await cli(...args);
@@ -177,7 +188,13 @@ async function local() {
 }
 
 async function fresh() {
-  await cli('init','--subnet',subnet,'--port',String(port),'--mail-port',String(mailPort),'--image',image,...pages);
+  const prior=process.env.TEST_BASELINE_IMAGE??image;
+  if(baseline) {
+    mkdirSync(join(cwd,'baseline'));
+    execFileSync('tar',['-xzf',resolve(baseline),'-C',join(cwd,'baseline')]);
+    binary='baseline/package/bin.js';
+  }
+  await cli('init','--subnet',subnet,'--port',String(port),'--mail-port',String(mailPort),'--image',prior,...pages);
   const original=settings();
   await cli('start');
   assert.equal((await api('me',undefined,401)).code,'sign_in_required');
@@ -223,17 +240,23 @@ async function fresh() {
   await assert.rejects(cli('studio','bootstrap'));
   console.log('PASS private HTTPS Studio, MFA, disablement, revoked sessions and re-enablement');
 
+  const ownerSession=await admin('login',{password:ownerPassword,code:totp(setup.secret,1)});
+  const before=['.env','compose.yaml','studio.yaml','studio.conf','tls/cert.pem','tls/key.pem']
+    .map(f=>[f,read('.ferrulatch/'+f)]);
+  binary='package/bin.js';
   await assert.rejects(cli('upgrade','--image','postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'),/Image incompatible/);
   failPage=true;
   await assert.rejects(cli('upgrade','--image',tag),/HTML page/);
-  assert.equal(settings().FERRULATCH_IMAGE,image);
+  assert.equal(settings().FERRULATCH_IMAGE,prior);
   await api('me',undefined,200,session.cookie);
   failPage=false;
   const installation=await checkpoint({docker,compose,sql,api,link,verify,settings,revoked,
     spent:{email,password,code:session.data.codes[0]}});
   await cli('upgrade','--image',tag);
   await installation.check();
-  await installation.redeem();
+  await admin('me',undefined,ownerSession.cookie);
+  assert.equal(settings().FERRULATCH_COOKIE_PROFILE,'ferrulatch');
+  const newFactor=await installation.redeem();
   assert.deepEqual(hits.slice(-2),[verify,reset]);
   assert.equal(settings().FERRULATCH_IMAGE,tag);
   await cli('upgrade','--image',tag);
@@ -245,8 +268,12 @@ async function fresh() {
   await assert.rejects(cli('rollback'),/Database migrations changed/);
   sql('delete from public._sqlx_migrations where version=9999');
   await cli('rollback');
-  assert.equal(settings().FERRULATCH_IMAGE,image);
-  assert.equal(runningImage(),docker(['image','inspect','--format','{{.Id}}',image]));
+  assert.equal(settings().FERRULATCH_IMAGE,prior);
+  assert.equal(runningImage(),docker(['image','inspect','--format','{{.Id}}',prior]));
+  for(const [file,contents] of before) assert.ok(contents===read('.ferrulatch/'+file),file+' changed on rollback');
+  await admin('me',undefined,ownerSession.cookie);
+  await api('me',undefined,200,newFactor.cookie);
+  await api('login',{email:newFactor.email,password:newFactor.password,code:totp(newFactor.secret,1)});
   await api('me',undefined,401,session.cookie);
   await admin('me',undefined,adminSession.cookie,401);
   await installation.check();
@@ -301,9 +328,10 @@ async function legacy() {
 }
 
 function cleanup() {
-  if(!existsSync(join(cwd,'.ferrulatch/.env'))) return;
+  if(!existsSync(join(cwd,directory,'.env'))) return;
   docker(compose('down','--remove-orphans','--volumes'));
-  rmSync(join(cwd,'.ferrulatch'),{recursive:true});
+  rmSync(join(cwd,directory),{recursive:true});
+  directory='.ferrulatch';
 }
 
 try {

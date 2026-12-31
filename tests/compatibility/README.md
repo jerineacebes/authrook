@@ -14,12 +14,17 @@ node tests/deployment.mjs
 git worktree add --detach ../schema12-source 1cb977465521e8d95da559042721107d2b45dbd8
 docker build -t ferrulatch:baseline-1cb9774 ../schema12-source
 (cd ../schema12-source && npm run packaging)
-export TEST_IMAGE=ferrulatch:baseline-1cb9774
+export TEST_BASELINE_IMAGE=ferrulatch:baseline-1cb9774
+export TEST_BASELINE_CLI="$PWD/../schema12-source/dist/ferrulatch-0.1.0-alpha.1.tgz"
+export TEST_IMAGE=ferrulatch:candidate
+docker build -t "$TEST_IMAGE" .
 node tests/mail/run.mjs
 node tests/cli.mjs
 ```
 
-Keep the original Docker image ID and the four archives from the detached checkout for a later cross-version rehearsal. PR 19 changes tests and documentation only. The CLI test uses the current packaged CLI and a separately tagged image with one extra fixture label. Both versions run the same schema 12 service. Before changing defaults, extend the rehearsal to install the original archive and upgrade to the candidate binary. A passing same-version rehearsal alone cannot establish cross-version compatibility.
+Keep both baseline variables set for the cross-version rehearsal. Verify builds the pinned commit from a Git archive and passes both variables to the test. The old CLI and image create the installation. The candidate imports its templates, upgrades twice and restores the previous image and files on the same database. The original binary must accept the new factor while revoked sessions and spent codes stay invalid. Without the baseline variables the test uses a relabeled candidate as its starting image, which checks same-version rollback only.
+
+`npm test` also simulates interruption after each journaled write in both directions. [The recovery cases](journal.mjs) check that retries converge and that unexpected manual edits stop recovery.
 
 - [baseline.json](baseline.json) records byte-level SHA-256 hashes from Git. The CLI's normalized hash uses LF and removes trailing whitespace after stripping the optional subnet block. The two generated file hashes include final line endings. The sample subnet is fixed only for the offline init tests. The two older CLI examples are checked against the original normalized fingerprints. Headless and Studio have importer fingerprints only.
 - [installation.mjs](installation.mjs) runs inside the packed CLI test. It compares SQLx SHA-384 checksums to migration bytes in addition to the offline SHA-256 checks. It records only image, project, volume, database identity, schema checksums and synthetic account UUIDs in ignored `evidence/installation.json`. The CLI removes the disposable stack and project after the run. Never upload that record, credentials, private keys, cookies, setup grants, message bodies or database exports.
