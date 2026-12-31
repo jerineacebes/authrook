@@ -70,18 +70,23 @@ try {
   assert.ok(snapshot().alerts.includes('mail_backlog'));
   console.log('PASS Core reports a mail backlog without Studio or workers');
   send('expired');
-  sql("update auth.links set expires=now()-interval '1 second' where email='expired@example.test'");
   send('resend');
   send('resend');
   assert.equal(sql('select count(*) from auth.mail_outbox'),'3');
   sql("delete from auth.links where email='resend@example.test'");
   assert.ok(has("sealed is not null and position(convert_to('interrupted@example.test','UTF8') in sealed)=0"));
+  // Core's periodic sweep would cascade-delete the job before a worker can
+  // record its cancellation. Isolate the worker's expiry check from the sweep.
+  run('stop','auth');
+  sql("update auth.links set expires=now()-interval '1 second' where email='expired@example.test'");
   mode('hold');
   workers();
   await until(()=>has("lease is not null and attempts=1 and expires>now()") &&
     run('exec','-T','smtp','sh','-c','cat /tmp/seen 2>/dev/null || true')==='hold','pending SMTP');
   await until(()=>has("outcome='cancelled' and sealed is null"),'expiry cancellation');
   run('kill','worker');
+  run('start','auth');
+  await until(()=>sql("select count(*) from auth.links where email='expired@example.test' and purpose='signup'")==='0','Core expiry sweep');
   assert.equal(studio().byKind.signup.leased,1);
   assert.equal(count(),0);
   mode('temporary');
@@ -160,11 +165,29 @@ try {
   mode('probe');
   sql("update studio.owner set phc='fixture',sealed='fixture'");
   assert.equal(sql("select studio.save_email('signup',1,'/approved','Custom welcome',E'Hello friend\\n{{link}}')"),'2');
-  const links=sql('select count(*) from auth.links');
+  // Check the actual surviving signup proofs. Record writes across connections
+  // so even a short-lived insertion or a same-count replacement fails the test.
+  const liveLinks=()=>sql("select email,purpose,digest from auth.links where expires>now() order by email");
+  const before=liveLinks();
+  assert.deepEqual(before.split(/\r?\n/).map(row=>row.split('|').slice(0,2)),[
+    ['interrupted@example.test','signup'],['permanent@example.test','signup'],
+  ]);
+  sql(`create table probe_writes(op text);
+       create function record_write() returns trigger language plpgsql as $$
+       begin
+         if tg_op <> 'DELETE' or old.expires > now() then
+           insert into public.probe_writes values(tg_op);
+         end if;
+         return null;
+       end $$;
+       create trigger monitor_probe after insert or update or delete on auth.links
+       for each row execute function record_write()`);
   assert.equal(sql("select studio.request_test('signup',2)"),'0');
   await until(()=>sql('select state from auth.relay')==='accepted','synthetic inbox delivery');
   assert.equal(count(),5);
-  assert.equal(sql('select count(*) from auth.links'),links);
+  assert.equal(sql('select count(*) from probe_writes'),'0');
+  assert.ok(liveLinks()===before,'Studio test changed a live proof');
+  sql('drop trigger monitor_probe on auth.links');
   const readiness=JSON.parse(sql('select studio.email_settings()'));
   assert.equal(readiness.delivery.testState,'accepted');
   assert.equal(readiness.delivery.lastResult,'accepted');
