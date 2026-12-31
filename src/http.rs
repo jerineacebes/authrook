@@ -1,45 +1,53 @@
 use super::*;
-use axum::{extract::DefaultBodyLimit, http::header, response::Html};
+use axum::{
+    extract::{DefaultBodyLimit, FromRequest},
+    http::header,
+};
 
 use ferrulatch as identity;
 use serde::Deserialize;
 
-const DENIED: Failure = Failure(StatusCode::UNAUTHORIZED, "Sign in required");
-const INVALID: Failure = Failure(
-    StatusCode::UNAUTHORIZED,
-    "Incorrect email, password or authentication code.",
-);
-const BUSY: Failure = Failure(
-    StatusCode::TOO_MANY_REQUESTS,
-    "Too many attempts. Try again later.",
-);
-const BAD_LINK: Failure = Failure(
-    StatusCode::BAD_REQUEST,
-    "Invalid or expired link. Request another email.",
-);
+mod mfa;
+#[cfg(test)]
+mod tests;
 
-impl From<anyhow::Error> for Failure {
-    fn from(_: anyhow::Error) -> Self {
-        Failure(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Authentication unavailable",
-        )
+// Do not expose extractor diagnostics, which can include submitted values.
+pub(crate) struct Payload<T>(pub(crate) T);
+impl<T: serde::de::DeserializeOwned, S: Send + Sync> FromRequest<S> for Payload<T> {
+    type Rejection = Failure;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, Failure> {
+        Json::<T>::from_request(req, state)
+            .await
+            .map(|Json(body)| Self(body))
+            .map_err(|e| match e.status() {
+                StatusCode::PAYLOAD_TOO_LARGE => Failure::TooLarge,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE => Failure::UnsupportedMedia,
+                _ => Failure::InvalidRequest,
+            })
     }
 }
 
-pub fn routes() -> Router<Db> {
+pub fn routes(db: Db) -> Router<Db> {
     Router::new()
+        .route("/api/auth/policy",get(public_policy))
         .route("/api/auth/me",get(me))
-        .route("/api/auth/form.js",get(||async{([(header::CONTENT_TYPE,"text/javascript")],include_str!("form.js"))}))
         .route("/api/auth/login", post(login))
+        .route("/api/auth/mfa/confirm", post(mfa::confirm))
+        .route("/api/auth/mfa/replace", post(mfa::replace))
+        .route("/api/auth/mfa/replace/confirm", post(mfa::confirm_replacement))
+        .route("/api/auth/mfa/recovery-codes", post(mfa::regenerate))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/logout-all", post(logout_all))
         .route("/api/auth/signup", post(signup))
         .route("/api/auth/forgot-password", post(forgot))
-        .route("/api/auth/verify", get(form).post(verify))
-        .route("/api/auth/reset-password", get(form).post(reset))
+        .route("/api/auth/verify", post(verify))
+        .route("/api/auth/reset-password", post(reset))
         .route("/api/auth/sessions", get(sessions))
         .route("/api/auth/revoke", post(revoke))
+        .fallback(|| async { Failure::NotFound })
+        .method_not_allowed_fallback(|| async { Failure::MethodNotAllowed })
+        .layer(middleware::from_fn_with_state(db, protect))
         .layer(DefaultBodyLimit::max(4096))
         .layer(axum::middleware::map_response(
             |mut r: Response| async move {
@@ -47,26 +55,42 @@ pub fn routes() -> Router<Db> {
                     header::CACHE_CONTROL,
                     header::HeaderValue::from_static("no-store"),
                 );
-                r.headers_mut().insert(header::CONTENT_SECURITY_POLICY,header::HeaderValue::from_static("default-src 'none'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"));
+                r.headers_mut().insert(header::CONTENT_SECURITY_POLICY,header::HeaderValue::from_static("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"));
                 r.headers_mut().insert(header::REFERRER_POLICY,header::HeaderValue::from_static("no-referrer"));
                 r.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS,header::HeaderValue::from_static("nosniff"));
                 r
             },
         ))
 }
-async fn form() -> Html<&'static str> {
-    Html(include_str!("form.html"))
+pub(crate) fn session_cookie(h: &HeaderMap, prefix: &str) -> Result<Option<String>, Failure> {
+    let mut token = None;
+    for field in h.get_all(header::COOKIE) {
+        let raw = field.to_str().map_err(|_| Failure::SignInRequired)?;
+        // A comma may be a proxy's ambiguous folding of multiple Cookie fields.
+        if raw.contains(',') {
+            return Err(Failure::SignInRequired);
+        }
+        for pair in raw.split(';').map(str::trim) {
+            let name = pair.split('=').next().unwrap_or_default().trim_end();
+            if name != prefix.trim_end_matches('=') {
+                continue;
+            }
+            let value = pair.strip_prefix(prefix).ok_or(Failure::SignInRequired)?;
+            if token.is_some()
+                || value.len() != 43
+                || !value
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+            {
+                return Err(Failure::SignInRequired);
+            }
+            token = Some(identity::digest(value));
+        }
+    }
+    Ok(token)
 }
 fn cookie(h: &HeaderMap) -> Result<String, Failure> {
-    let value = h
-        .get("cookie")
-        .and_then(|s| s.to_str().ok())
-        .and_then(|s| {
-            s.split(';')
-                .find_map(|v| v.trim().strip_prefix(config().cookie))
-        })
-        .ok_or(DENIED)?;
-    Ok(identity::digest(value))
+    session_cookie(h, config().cookie)?.ok_or(Failure::SignInRequired)
 }
 fn set_cookie(value: &str, age: u32) -> String {
     let secure = if config().origin.starts_with("https://") {
@@ -80,22 +104,50 @@ fn set_cookie(value: &str, age: u32) -> String {
     )
 }
 pub fn origin(h: &HeaderMap) -> Result<(), Failure> {
-    if h.get("origin")
-        .and_then(|s| s.to_str().ok())
-        .is_some_and(|s| config().origin == s)
+    let mut origins = h.get_all(header::ORIGIN).iter();
+    if origins
+        .next()
+        .is_some_and(|value| value == config().origin.as_str())
+        && origins.next().is_none()
     {
         Ok(())
     } else {
-        Err(Failure(StatusCode::FORBIDDEN, "Invalid origin"))
+        Err(Failure::InvalidOrigin)
     }
 }
-async fn actor(db: &Db, h: &HeaderMap) -> Result<(Uuid, String), Failure> {
-    sqlx::query_as("select u.id,u.email from auth.sessions s join auth.users u on u.id=s.user_id
- where s.token=$1 and s.expires>now() and u.disabled_at is null and u.verified_at is not null and s.mfa")
- .bind(cookie(h)?).fetch_optional(db).await?.ok_or(DENIED)
+async fn actor(db: impl sqlx::PgExecutor<'_>, token: &str) -> Result<(Uuid, String), Failure> {
+    sqlx::query_as(
+        "select u.id, u.email from auth.sessions s join auth.users u on u.id=s.user_id
+         where s.token=$1 and s.expires>statement_timestamp() and u.disabled_at is null
+         and u.verified_at is not null and s.mfa",
+    )
+    .bind(token)
+    .fetch_optional(db)
+    .await?
+    .ok_or(Failure::SignInRequired)
+}
+
+// Serialize session changes with login and password reset, always user first.
+// Recheck authorization in a fresh statement after waiting for the row lock.
+async fn lock_owner(c: &mut sqlx::PgConnection, token: &str) -> Result<(), Failure> {
+    sqlx::query(
+        "select u.id from auth.users u join auth.sessions s on s.user_id=u.id
+         where s.token=$1 for update of u",
+    )
+    .bind(token)
+    .fetch_optional(c)
+    .await?;
+    Ok(())
+}
+async fn public_policy(State(db): State<Db>) -> ApiResult {
+    let policy = identity::policy(&db).await?;
+    Ok(Json(
+        json!({"data":{"registrationOpen":policy.registration_open,
+        "passwordMinChars":policy.password_min_chars,"passwordMaxBytes":512}}),
+    ))
 }
 async fn me(State(db): State<Db>, h: HeaderMap) -> ApiResult {
-    let (id, email) = actor(&db, &h).await?;
+    let (id, email) = actor(&db, &cookie(&h)?).await?;
     Ok(Json(json!({"data":{"id":id,"email":email,"mfa":true}})))
 }
 #[derive(Deserialize)]
@@ -111,53 +163,48 @@ struct Input {
 }
 async fn limit(db: &Db, h: &HeaderMap, scope: &str, email: &str, max: i32) -> Result<(), Failure> {
     origin(h)?;
-    if !identity::allow(db, scope, email, max).await? {
-        return Err(BUSY);
+    if let Some(seconds) = identity::retry_after(db, scope, email, max).await? {
+        return Err(Failure::RateLimited(seconds));
     }
     Ok(())
 }
-fn address(email: &str) -> Result<String, Failure> {
+pub(crate) fn address(email: &str) -> Result<String, Failure> {
     let email = email.trim().to_ascii_lowercase();
-    require(
-        email.is_ascii() && email.len() <= 254 && email.parse::<lettre::Address>().is_ok(),
-        "Enter a valid email address.",
-    )?;
+    if !email.is_ascii() || email.len() > 254 || email.parse::<lettre::Address>().is_err() {
+        return Err(Failure::InvalidEmail);
+    }
     Ok(email)
 }
 async fn link(db: Db, h: HeaderMap, b: Input, purpose: &'static str) -> ApiResult {
     let email = address(&b.email)?;
     limit(&db, &h, "mail", &email, 5).await?;
-    let value = identity::issue_link(&db, &email, purpose).await?;
-    if let Some(value) = value {
-        let path = if purpose == "signup" {
-            "verify"
-        } else {
-            "reset-password"
-        };
-        let body = format!(
-            "Use this link to set your password within 15 minutes. If you did not request this, ignore this message.\n\n{}/api/auth/{path}#{value}",
-            config().origin
-        );
-        tokio::spawn(async move {
-            if mail::send(email, body).await.is_err() {
-                eprintln!("Authentication email delivery failed")
-            }
-        });
-    }
+    mail::enqueue(
+        &db,
+        &config().mail,
+        &config().origin,
+        &config().pages,
+        &email,
+        purpose,
+    )
+    .await?;
     Ok(Json(json!({"data":{"accepted":true}})))
 }
-async fn signup(State(db): State<Db>, h: HeaderMap, Json(b): Json<Input>) -> ApiResult {
+async fn signup(State(db): State<Db>, h: HeaderMap, Payload(b): Payload<Input>) -> ApiResult {
     link(db, h, b, "signup").await
 }
-async fn forgot(State(db): State<Db>, h: HeaderMap, Json(b): Json<Input>) -> ApiResult {
+async fn forgot(State(db): State<Db>, h: HeaderMap, Payload(b): Payload<Input>) -> ApiResult {
     link(db, h, b, "reset").await
 }
 async fn complete(db: Db, h: HeaderMap, b: Input, purpose: &str) -> ApiResult {
     limit(&db, &h, "redeem", &b.token, 8).await?;
-    require(
-        identity::valid_password(&b.password),
-        "Use at least 15 characters and at most 512 bytes.",
-    )?;
+    let policy = identity::policy(&db).await?;
+    if purpose == "signup" && !policy.registration_open {
+        return Err(Failure::InvalidLink);
+    }
+    if !identity::acceptable_password(&b.password, policy.password_min_chars) {
+        identity::event(&mut *db.acquire().await?, None, "password_rejected").await?;
+        return Err(Failure::InvalidPassword(policy.password_min_chars));
+    }
     let valid: bool = sqlx::query_scalar(
         "select exists(select from auth.links where digest=$1 and purpose=$2 and expires>now())",
     )
@@ -166,87 +213,101 @@ async fn complete(db: Db, h: HeaderMap, b: Input, purpose: &str) -> ApiResult {
     .fetch_one(&db)
     .await?;
     if !valid {
-        return Err(BAD_LINK);
+        return Err(Failure::InvalidLink);
     }
-    let hash = identity::hash_password(b.password)
-        .await
-        .map_err(|_| BUSY)?;
+    let hash = identity::hash_password(b.password).await?;
     let mut tx = db.begin().await?;
-    identity::redeem(&mut tx, &b.token, purpose, hash)
-        .await
-        .map_err(|_| BAD_LINK)?;
+    let (id, email) = identity::redeem(&mut tx, &b.token, purpose, hash).await?;
+    if purpose == "reset" {
+        mail::notify(&mut tx, id, &email, mail::Notice::PasswordReset).await?;
+    }
+    let enrollment = identity::begin_setup(&mut tx, id, &config().keys, None)
+        .await?
+        .map(mfa::setup);
 
     tx.commit().await?;
-    Ok(Json(json!({"data":{"updated":true}})))
+    Ok(Json(
+        json!({"data":{"updated":true,"enrollment":enrollment}}),
+    ))
 }
-async fn verify(State(db): State<Db>, h: HeaderMap, Json(b): Json<Input>) -> ApiResult {
+async fn verify(State(db): State<Db>, h: HeaderMap, Payload(b): Payload<Input>) -> ApiResult {
     complete(db, h, b, "signup").await
 }
-async fn reset(State(db): State<Db>, h: HeaderMap, Json(b): Json<Input>) -> ApiResult {
+async fn reset(State(db): State<Db>, h: HeaderMap, Payload(b): Payload<Input>) -> ApiResult {
     complete(db, h, b, "reset").await
 }
 
 async fn login(
     State(db): State<Db>,
     h: HeaderMap,
-    Json(b): Json<Input>,
+    Payload(b): Payload<Input>,
 ) -> Result<Response, Failure> {
     let email = address(&b.email)?;
-    limit(&db, &h, "login", &email, 12).await?;
-    let proof = identity::verify_password(&db, email, b.password)
-        .await
-        .map_err(|_| BUSY)?;
+    origin(&h)?;
+    let max = identity::policy(&db).await?.login_limit;
+    if let Some(seconds) = identity::retry_after(&db, "login", &email, max).await? {
+        identity::event(&mut *db.acquire().await?, None, "login_limited").await?;
+        return Err(Failure::RateLimited(seconds));
+    }
+    let proof = identity::verify_password(&db, email.clone(), b.password).await?;
     let mut tx = db.begin().await?;
     let Some(proof) = proof else {
         identity::event(&mut tx, None, "login_failed").await?;
         tx.commit().await?;
-        return Err(INVALID);
+        return Err(Failure::InvalidCredentials);
     };
-    let id = identity::authenticate(&mut tx, proof)
-        .await
-        .map_err(|_| INVALID)?;
-    let codes;
-    {
-        use identity::Factor;
-        match identity::second_factor(&mut tx, id, &config().key, b.code.trim()).await? {
-            Factor::Enroll(secret) => {
-                tx.commit().await?;
-                return Ok(Json(json!({"data":{"mfa":true,"secret":secret}})).into_response());
-            }
-            Factor::Required => return Ok(Json(json!({"data":{"mfa":true}})).into_response()),
-            Factor::Rejected => {
-                identity::event(&mut tx, Some(id), "factor_failed").await?;
-                tx.commit().await?;
-                return Err(INVALID);
-            }
-            Factor::Verified(values) => codes = values,
+    let seconds = identity::policy(&mut *tx).await?.session_seconds;
+    let id = identity::authenticate(&mut tx, &proof)
+        .await?
+        .ok_or(Failure::InvalidCredentials)?;
+    use identity::Factor;
+    match identity::second_factor(&mut tx, id, &config().keys, b.code.trim()).await? {
+        Factor::EnrollmentRequired => {
+            return Ok(Json(json!({"data":{"enrollmentRequired":true}})).into_response());
         }
+        Factor::Required => return Ok(Json(json!({"data":{"mfa":true}})).into_response()),
+        Factor::Rejected => {
+            identity::event(&mut tx, Some(id), "factor_failed").await?;
+            tx.commit().await?;
+            return Err(Failure::InvalidCredentials);
+        }
+        Factor::Recovery => mail::notify(&mut tx, id, &email, mail::Notice::RecoveryUsed).await?,
+        Factor::Totp => {}
     }
-    let token = identity::session(&mut tx, id, true, 7200).await?;
+    identity::upgrade_password(&mut tx, &proof).await?;
+    let token = identity::session(&mut tx, id, true, seconds).await?;
     tx.commit().await?;
     Ok((
-        [(header::SET_COOKIE, set_cookie(&token, 7200))],
-        Json(json!({"data":{"signedIn":true,"codes":codes}})),
+        [(header::SET_COOKIE, set_cookie(&token, seconds as u32))],
+        Json(json!({"data":{"signedIn":true,"codes":[]}})),
     )
         .into_response())
 }
 async fn sessions(State(db): State<Db>, h: HeaderMap) -> ApiResult {
-    let (id, _) = actor(&db, &h).await?;
-    let rows:Vec<Value>=sqlx::query_scalar("select jsonb_build_object('id',id,'created',created_at,'expires',expires,'current',token=$2) from auth.sessions where user_id=$1 and expires>now() order by created_at desc").bind(id).bind(cookie(&h)?).fetch_all(&db).await?;
+    let token = cookie(&h)?;
+    let (id, _) = actor(&db, &token).await?;
+    let rows:Vec<Value>=sqlx::query_scalar("select jsonb_build_object('id',id,'created',created_at,'expires',expires,'current',token=$2) from auth.sessions where user_id=$1 and expires>now() order by created_at desc").bind(id).bind(token).fetch_all(&db).await?;
     Ok(Json(json!({"data":rows})))
 }
-async fn revoke(State(db): State<Db>, h: HeaderMap, Json(b): Json<Value>) -> ApiResult {
+async fn revoke(State(db): State<Db>, h: HeaderMap, Payload(b): Payload<Value>) -> ApiResult {
     origin(&h)?;
-    let (id, _) = actor(&db, &h).await?;
+    let token = cookie(&h)?;
     let key = b["id"]
         .as_str()
         .and_then(|s| s.parse::<Uuid>().ok())
-        .ok_or(DENIED)?;
-    sqlx::query("delete from auth.sessions where user_id=$1 and id=$2")
+        .ok_or(Failure::InvalidRequest)?;
+    let mut tx = db.begin().await?;
+    lock_owner(&mut tx, &token).await?;
+    let (id, _) = actor(&mut *tx, &token).await?;
+    let deleted = sqlx::query("delete from auth.sessions where user_id=$1 and id=$2")
         .bind(id)
         .bind(key)
-        .execute(&db)
+        .execute(&mut *tx)
         .await?;
+    if deleted.rows_affected() == 1 {
+        identity::event(&mut tx, Some(id), "session_revoked").await?;
+    }
+    tx.commit().await?;
     Ok(Json(json!({"data":true})))
 }
 async fn logout(State(db): State<Db>, h: HeaderMap) -> Result<Response, Failure> {
@@ -257,15 +318,19 @@ async fn logout_all(State(db): State<Db>, h: HeaderMap) -> Result<Response, Fail
 }
 async fn sign_out(db: Db, h: HeaderMap, all: bool) -> Result<Response, Failure> {
     origin(&h)?;
+    let token = session_cookie(&h, config().cookie)?;
     let mut tx = db.begin().await?;
     if all {
-        let (id, _) = actor(&db, &h).await?;
+        let token = token.ok_or(Failure::SignInRequired)?;
+        lock_owner(&mut tx, &token).await?;
+        let (id, _) = actor(&mut *tx, &token).await?;
         sqlx::query("delete from auth.sessions where user_id=$1")
             .bind(id)
             .execute(&mut *tx)
             .await?;
         identity::event(&mut tx, Some(id), "logout_all").await?;
-    } else if let Ok(token) = cookie(&h) {
+    } else if let Some(token) = token {
+        lock_owner(&mut tx, &token).await?;
         if let Some(id) = sqlx::query_scalar::<_, Uuid>(
             "delete from auth.sessions where token=$1 returning user_id",
         )

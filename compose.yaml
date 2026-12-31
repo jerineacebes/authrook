@@ -8,7 +8,7 @@ x-service: &service
 
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     environment:
       POSTGRES_DB: ferrulatch
       POSTGRES_USER: ferrulatch
@@ -20,7 +20,7 @@ services:
       timeout: 3s
       retries: 30
   mail:
-    image: axllent/mailpit:v1.27
+    image: axllent/mailpit:v1.27@sha256:e22dce5b36f93c77082e204a3942fb6b283b7896e057458400a4c88344c3df68
     ports: ["127.0.0.1:${MAIL_PORT:-8025}:8025"]
   migrate:
     <<: *service
@@ -34,8 +34,21 @@ services:
     ports: ["127.0.0.1:${AUTH_PORT:-8080}:8080"]
     environment:
       DATABASE_URL: *url
-      PUBLIC_ORIGIN: http://localhost:${AUTH_PORT:-8080}
+      PUBLIC_ORIGIN: &origin ${PUBLIC_ORIGIN:-http://localhost:${AUTH_PORT:-8080}}
+      FERRULATCH_VERIFY_PATH: ${FERRULATCH_VERIFY_PATH-/verify-email}
+      FERRULATCH_RESET_PATH: ${FERRULATCH_RESET_PATH-/reset-password}
       FERRULATCH_KEY: ${FERRULATCH_KEY:?Run node init.mjs}
+      FERRULATCH_MAIL_KEY: ${FERRULATCH_MAIL_KEY:?Initialize a mail key before startup}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  worker:
+    <<: *service
+    command: [worker]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *url
+      PUBLIC_ORIGIN: *origin
+      FERRULATCH_MAIL_KEY: ${FERRULATCH_MAIL_KEY:?Initialize a mail key before startup}
       SMTP_MODE: capture
       SMTP_FROM: accounts@example.test
       SMTP_HOST: mail
