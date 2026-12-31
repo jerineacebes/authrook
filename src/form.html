@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Set password · FerruLatch</title>
+  <script defer src="/api/auth/form.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Set your password</h1>
+    <p>Use at least 15 characters.</p>
+    <form method="post">
+      <label>New password <input required type="password" minlength="15" autocomplete="new-password"></label>
+      <button disabled>Save password</button>
+    </form>
+    <p role="status"></p>
+    <noscript>Enable JavaScript to finish setting your password.</noscript>
+  </main>
+</body>
+</html>

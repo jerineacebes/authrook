@@ -1,0 +1,26 @@
+name: Verify
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Rust
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal --component rustfmt
+          cargo +1.96.0 fmt --check
+          cargo +1.96.0 test --locked
+      - name: Exercise the container with PostgreSQL and Mailpit
+        run: |
+          node init.mjs
+          docker compose build auth
+          docker compose up --no-build --wait
+          node tests/smoke.mjs
+      - name: Stop disposable services
+        if: always()
+        run: if test -f .env; then docker compose down --volumes; fi

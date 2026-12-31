@@ -1,0 +1,10 @@
+/target/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.log
+*.dump
+.DS_Store
+/compose.override.yaml
