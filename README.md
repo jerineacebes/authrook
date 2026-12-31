@@ -6,6 +6,21 @@ Self-hosted email and authenticator sign-in for one application at a time. Ferru
 
 This is an experimental service for evaluation. It has not been independently audited. The included Compose project is for local development with synthetic accounts.
 
+## Use from another project
+
+Each [release](https://github.com/jerineacebes/ferrulatch/releases) distributes a Linux amd64 container, a [CLI](packages/cli/README.md), a [browser SDK](packages/client/README.md) and a [Node SDK](packages/server/README.md). Both SDKs include TypeScript declarations. The following examples use GitHub archives directly, independent of npm registry publication. Use Node 22+ and Docker Compose. The CLI requires pull access to the GHCR package.
+
+~~~sh
+docker pull ghcr.io/jerineacebes/ferrulatch:0.1.0-alpha.1
+npm install -D https://github.com/jerineacebes/ferrulatch/releases/download/v0.1.0-alpha.1/ferrulatch-0.1.0-alpha.1.tgz
+npx ferrulatch init --origin http://localhost:3000
+npx ferrulatch start
+npm install https://github.com/jerineacebes/ferrulatch/releases/download/v0.1.0-alpha.1/ferrulatch-client-0.1.0-alpha.1.tgz
+npm install https://github.com/jerineacebes/ferrulatch/releases/download/v0.1.0-alpha.1/ferrulatch-server-0.1.0-alpha.1.tgz
+~~~
+
+Choose the SDK that belongs in each application. Route /api/auth/* from localhost:3000 to the service on port 8080. The CLI keeps project secrets and the pinned image in .ferrulatch. Use status, logs and stop to manage the environment. The example below builds from source instead. See [release instructions](RELEASING.md) for automation and npm setup.
+
 ## Quick start
 
 Install Docker with Compose and Node.js 22 or newer for the local setup and test scripts. No host Rust installation is required.

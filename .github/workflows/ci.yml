@@ -1,5 +1,9 @@
 name: Verify
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -7,9 +11,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Test and pack CLI and SDKs
+        run: |
+          npm ci --ignore-scripts
+          npm test
+          npm run packaging
       - name: Check Rust
         run: |
           rustup toolchain install 1.96.0 --profile minimal --component rustfmt
@@ -20,7 +33,16 @@ jobs:
           node init.mjs
           docker compose build auth
           docker compose up --no-build --wait
-          node tests/smoke.mjs
+          TEST_SDK=1 node tests/smoke.mjs
+      - name: Export tested image and package archives
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: docker save ferrulatch:local | gzip > dist/image.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: distribution
+          path: dist/
+          retention-days: 2
       - name: Stop disposable services
         if: always()
         run: if test -f .env; then docker compose down --volumes; fi

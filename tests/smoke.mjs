@@ -79,6 +79,18 @@ const second = await api('login', { email, password, code: one });
 await api('login', { email, password, code: one }, '', 401);
 const me = (await api('me', undefined, first.cookie)).data;
 assert.ok(me.id && me.email === email && me.mfa);
+if (process.env.TEST_SDK === '1') {
+  const { createClient } = await import('@ferrulatch/client');
+  const { createAuth } = await import('@ferrulatch/server');
+  const server = createAuth({url:endpoint, secure:false});
+  const req = {headers:{cookie:first.cookie}};
+  const client = createClient({fetch:(path,init)=>fetch(endpoint+path,{
+    ...init, headers:{...init.headers,origin,cookie:first.cookie},
+  })});
+  assert.deepEqual(await server.getUser(req),me);
+  assert.deepEqual(await client.getUser(),me);
+  assert.equal((await client.listSessions()).length,2);
+}
 const sessions = (await api('sessions', undefined, first.cookie)).data;
 assert.equal(sessions.length, 2);
 await api('revoke', { id: sessions.find(s => !s.current).id }, first.cookie);

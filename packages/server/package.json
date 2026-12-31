@@ -1,0 +1,30 @@
+{
+  "name": "@ferrulatch/server",
+  "description": "Server-side session checks and middleware for FerruLatch",
+  "version": "0.1.0-alpha.1",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jerineacebes/ferrulatch.git",
+    "directory": "packages/server"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "types": "./index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "LICENSE-*"
+  ]
+}

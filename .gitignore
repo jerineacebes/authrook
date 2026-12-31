@@ -8,3 +8,6 @@
 *.dump
 .DS_Store
 /compose.override.yaml
+/node_modules/
+/dist/
+/.ferrulatch/

@@ -1,0 +1,11 @@
+{
+  "name": "ferrulatch-workspace",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "node --test tests/packages.test.mjs",
+    "packaging": "node scripts/pack.mjs"
+  }
+}
