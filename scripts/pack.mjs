@@ -28,6 +28,9 @@ for (const dir of ['cli', 'client', 'server']) {
     }
     execFileSync(process.execPath, [process.env.npm_execpath, 'pack', '--ignore-scripts', '--pack-destination', out],
       { cwd, stdio: 'inherit' });
+    const archive=resolve(out,manifest.name.replace(/^@/,'').replace('/','-')+'-'+version+'.tgz');
+    const entries=execFileSync('tar',['-tzf',archive],{encoding:'utf8'});
+    assert.doesNotMatch(entries,/\/(?:\.authrook|\.ferrulatch|\.env)(?:\/|$)/m);
   } finally {
     for (const file of copies) rmSync(file);
   }
@@ -36,7 +39,7 @@ for (const dir of ['cli', 'client', 'server']) {
 // Ship an explicit list. Never archive a working deployment, local overrides,
 // secrets, or an entire checkout. Preserve paths used by the runbooks.
 const deployment=[
-  'compose.yaml','studio.yaml','nginx.conf','studio.conf','check-pages.mjs',
+  'compose.yaml','studio.yaml','nginx.conf','studio.conf','check-pages.mjs','compose.mjs',
   'bootstrap.sql','grants.sql','admin-role.sql','operator-role.sql','rotation-role.sql','worker-role.sql',
   'README.md','QUALIFICATION.md','STUDIO.md','MANAGEMENT.md','POLICIES.md','MAIL.md','ACCOUNTS.md','KEY_ROTATION.md',
 ].map(file=>'deploy/production/'+file);
@@ -45,7 +48,7 @@ const migrations=['auth','factor_keys','mail_outbox','mfa_grants','headless','ac
   'policies','studio','management','overview','email_settings','monitoring']
   .map((name,i)=>'migrations/'+String(i+1).padStart(4,'0')+'_'+name+'.sql');
 const files=['LICENSE-APACHE','LICENSE-MIT','PRODUCTION_READINESS.md','README.md','SECURITY.md',
-  'CONTRIBUTING.md','RELEASING.md','scripts/check-image.mjs','packages/cli/README.md','packages/client/README.md','packages/server/README.md',...deployment,...migrations];
+  'CONTRIBUTING.md','RELEASING.md','scripts/check-image.mjs','packages/cli/identity.js','packages/cli/README.md','packages/client/README.md','packages/server/README.md',...deployment,...migrations];
 execFileSync('tar',['-czf',archive,...files]);
 const entries=execFileSync('tar',['-tzf',archive],{encoding:'utf8'}).trim().split(/\r?\n/);
 assert.deepEqual(entries.sort(),files.sort());

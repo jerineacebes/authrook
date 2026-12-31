@@ -59,6 +59,20 @@ Use an absolute directory outside the checkout, populated by your secret manager
 
 Use `postgres://ROLE:PASSWORD@HOST:5432/DATABASE` with a DNS name on the server certificate and a URL-encoded password of at least 16 bytes. Only the optional query `?sslmode=verify-full` is accepted. The service forces hostname and issuer verification for every database connection. The reference profile sets `FERRULATCH_ENV=production` explicitly. Docker supplies only secret file paths in environment variables. Outside Compose, supplying a secret directly and via its `_FILE` variable together is an error.
 
+## AuthRook compatibility
+
+Existing deployments can continue with the same Compose commands, project name, database, logins, mounted key files and `FERRULATCH_` variables. Set `FERRULATCH_COOKIE_PROFILE=ferrulatch` explicitly before upgrading. Keep the original key versions, mail keys, templates and public routes. Existing encrypted factors and queued jobs use their historical storage format. No schema change or re-encryption is required for this rename.
+
+Core and the installer accept either prefix per option. Set each option once, even when values agree. Ambiguous settings fail validation. The available suffixes are `ENV`, `KEY`, `ADMIN_KEY`, `MAIL_KEY`, the three key `_FILE` forms, `COOKIE_PROFILE`, `VERIFY_PATH`, `RESET_PATH`, `VERIFY_ALTERNATES`, `RESET_ALTERNATES`, `IMAGE`, `APP_DIR` and `SECRET_DIR`. Use exactly one source per key. The production Compose files fix production mode and mount secrets from the secret directory. Never put key material in a settings file or command line.
+
+Raw Compose templates interpolate the historical prefix. To use `AUTHROOK_` settings or a mix of prefixes, run the adapter from the extracted bundle root for every Compose command. It validates and translates exported settings before invoking Compose. Use Node 22.13+ with a non-secret settings file or export the variables in a clean shell. It disables implicit Compose dotenv loading. Keep your existing project name and include the Studio overlay only if enabled.
+
+~~~sh
+node --env-file=settings.env deploy/production/compose.mjs -p original-project -f deploy/production/compose.yaml -f deploy/production/studio.yaml config --quiet
+~~~
+
+For a fresh AuthRook profile, set `AUTHROOK_COOKIE_PROFILE=authrook` for Core and Studio and set the server SDK's `cookieProfile` to `'authrook'`. The HTTPS user and owner cookies become `__Host-authrook` and `__Host-authrook-admin`. The local HTTP user cookie is `authrook`. The profile is independent of the environment prefix. Keep the selected profile through upgrades and rollback. Changing it requires a scheduled sign-in cutover, revoking user and administrator sessions, expiring the old cookies on each host and updating every issuer and verifier together.
+
 ## Headless cutover
 
 1. Back up the database and keys separately. Install the matching [SDK and application handlers](../../packages/client/README.md). Publish both pages under `PUBLIC_ORIGIN`. The application must strip the fragment before any analytics or third-party code, then require a user action to submit credentials. Do not record URLs with fragments.

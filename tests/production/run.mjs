@@ -182,6 +182,10 @@ try {
   file('mail_key',mailKey);
   refuse('auth', ['PEER_POST_LIMIT=0'], /PEER_POST_LIMIT/);
   refuse('auth', ['FERRULATCH_KEY=duplicate'], /exactly one/);
+  for(const key of ['ENV','KEY','KEY_FILE','MAIL_KEY','VERIFY_PATH','RESET_ALTERNATES','COOKIE_PROFILE'])
+    refuse('auth',['AUTHROOK_'+key+'=duplicate'],/exactly one/);
+  refuse('admin-api',['AUTHROOK_ADMIN_KEY=duplicate'],/exactly one/);
+  refuse('worker',['AUTHROOK_MAIL_KEY_FILE=duplicate'],/exactly one/);
   file('mfa_key','A'.repeat(43));
   refuse('auth', [], /Replace the test MFA key/);
   file('mfa_key',ring);

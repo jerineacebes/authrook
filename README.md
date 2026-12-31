@@ -57,6 +57,18 @@ npm install https://github.com/jerineacebes/ferrulatch/releases/download/v0.1.0-
 
 Choose the SDK that belongs in each application. Route /api/auth/* from localhost:3000 to the service on port 8080. The CLI keeps project secrets and the pinned image in .ferrulatch. Use status, logs and stop to manage the environment. The example below builds from source instead. See [release instructions](RELEASING.md) for automation and npm setup.
 
+## Keeping an existing deployment through the AuthRook transition
+
+This version still uses the FerruLatch package and image names. Existing CLI installations stay in their original directory. See the [CLI upgrade instructions](packages/cli/README.md#compatibility-profiles) and [production settings](deploy/production/README.md#authrook-compatibility).
+
+For the **root Compose example**, back up the database and the private root `.env` before moving or renaming your checkout. Docker Compose may derive its project name from the directory. Check the original name with `docker compose ls -a` and inspect the database volume. From the original checkout run the following with your actual project name.
+
+~~~sh
+node init.mjs --pin-project original-project
+~~~
+
+This verifies the Compose label on `original-project_database` and pins the project name in the existing `.env`. With multiple volumes, specify the name explicitly. Keep the same Docker context, volume and settings, including any external secrets. Remove conflicting shell overrides or `-p` flags. Verify the original mount before starting the moved checkout. If anything is missing, restore it before starting. Never use `down -v` for an upgrade. New root installs pin the name during initialization.
+
 ## Quick start
 
 Install Docker with Compose and Node.js 22 or newer for the local setup and test scripts. No host Rust installation is required.

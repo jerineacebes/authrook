@@ -13,6 +13,7 @@ x-service: &service
 
 x-pages: &pages
   PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set the exact HTTPS application origin}
+  FERRULATCH_COOKIE_PROFILE: ${FERRULATCH_COOKIE_PROFILE-ferrulatch}
   FERRULATCH_VERIFY_PATH: ${FERRULATCH_VERIFY_PATH:?Set the application verification path}
   FERRULATCH_RESET_PATH: ${FERRULATCH_RESET_PATH:?Set the application password reset path}
   FERRULATCH_VERIFY_ALTERNATES: ${FERRULATCH_VERIFY_ALTERNATES:-}

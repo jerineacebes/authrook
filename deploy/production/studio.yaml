@@ -19,6 +19,7 @@ services:
       DATABASE_URL_FILE: /run/secrets/admin_url
       DATABASE_CA_FILE: /run/secrets/db_ca
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set the application origin}
+      FERRULATCH_COOKIE_PROFILE: ${FERRULATCH_COOKIE_PROFILE-ferrulatch}
       FERRULATCH_VERIFY_PATH: ${FERRULATCH_VERIFY_PATH:?Set the verification path}
       FERRULATCH_RESET_PATH: ${FERRULATCH_RESET_PATH:?Set the reset path}
       FERRULATCH_VERIFY_ALTERNATES: ${FERRULATCH_VERIFY_ALTERNATES:-}

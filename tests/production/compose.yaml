@@ -41,6 +41,7 @@ services:
       - ../../tests/production/client.mjs:/client.mjs:ro
       - ../../deploy/production/check-pages.mjs:/check-pages.mjs:ro
       - ../../packages/cli/totp.js:/totp.mjs:ro
+      - ../../packages/cli/identity.js:/packages/cli/identity.js:ro
   second:
     <<: *client
   third:
