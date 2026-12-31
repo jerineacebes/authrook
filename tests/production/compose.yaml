@@ -1,0 +1,59 @@
+# Merge only with the production profile in a new, disposable project.
+services:
+  studio:
+    ports: !reset []
+  proxy:
+    ports: !reset []
+  db:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    networks:
+      studio_backend: {}
+      default:
+        aliases: [wrong-host]
+    environment:
+      POSTGRES_PASSWORD: ephemeral-admin
+    volumes:
+      - ${FERRULATCH_SECRET_DIR}/db.crt:/test/server.crt:ro
+      - ${FERRULATCH_SECRET_DIR}/db.key:/test/server.key:ro
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        cp /test/server.key /tmp/server.key
+        chmod 600 /tmp/server.key
+        chown postgres /tmp/server.key
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/test/server.crt -c ssl_key_file=/tmp/server.key
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  client: &client
+    networks: [default,studio_front]
+    image: node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+    command: ["sleep", "infinity"]
+    volumes:
+      - ${FERRULATCH_SECRET_DIR}/db_ca:/ca.crt:ro
+      - ../../tests/production/studio.mjs:/studio.mjs:ro
+      - ../../tests/production/client.mjs:/client.mjs:ro
+      - ../../deploy/production/check-pages.mjs:/check-pages.mjs:ro
+      - ../../tests/totp.mjs:/totp.mjs:ro
+  second:
+    <<: *client
+  third:
+    <<: *client
+networks:
+  studio_front:
+    ipam:
+      config:
+        - subnet: ${TEST_FRONT}
+  studio_backend:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${TEST_BACKEND}
+  default:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${TEST_SUBNET}

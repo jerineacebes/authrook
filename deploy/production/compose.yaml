@@ -1,0 +1,132 @@
+# External PostgreSQL and SMTP. Deploy one project per application.
+x-restricted: &restricted
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 128
+  mem_limit: 512m
+
+x-service: &service
+  <<: *restricted
+  image: ${FERRULATCH_IMAGE:?Set a tested image digest}
+  user: "65532:65532"
+
+x-pages: &pages
+  PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set the exact HTTPS application origin}
+  FERRULATCH_VERIFY_PATH: ${FERRULATCH_VERIFY_PATH:?Set the application verification path}
+  FERRULATCH_RESET_PATH: ${FERRULATCH_RESET_PATH:?Set the application password reset path}
+  FERRULATCH_VERIFY_ALTERNATES: ${FERRULATCH_VERIFY_ALTERNATES:-}
+  FERRULATCH_RESET_ALTERNATES: ${FERRULATCH_RESET_ALTERNATES:-}
+
+services:
+  migrate:
+    <<: *service
+    profiles: [migration]
+    command: [migrate]
+    environment:
+      <<: *pages
+      FERRULATCH_ENV: production
+      DATABASE_URL_FILE: /run/secrets/migration_url
+      DATABASE_CA_FILE: /run/secrets/db_ca
+    secrets: [migration_url, db_ca]
+
+  operator:
+    <<: *service
+    profiles: [operator]
+    logging:
+      driver: none
+    command: [account-help]
+    environment:
+      FERRULATCH_ENV: production
+      DATABASE_URL_FILE: /run/secrets/operator_url
+      DATABASE_CA_FILE: /run/secrets/db_ca
+    secrets: [operator_url, db_ca]
+
+  rotation:
+    <<: *service
+    profiles: [rotation]
+    command: [key-status]
+    environment:
+      FERRULATCH_ENV: production
+      DATABASE_URL_FILE: /run/secrets/rotation_url
+      DATABASE_CA_FILE: /run/secrets/db_ca
+      FERRULATCH_KEY_FILE: /run/secrets/mfa_key
+    secrets: [rotation_url, db_ca, mfa_key]
+
+  auth:
+    <<: *service
+    restart: unless-stopped
+    deploy:
+      replicas: 2
+    environment:
+      FERRULATCH_ENV: production
+      DATABASE_URL_FILE: /run/secrets/runtime_url
+      DATABASE_CA_FILE: /run/secrets/db_ca
+      FERRULATCH_KEY_FILE: /run/secrets/mfa_key
+      <<: *pages
+      PEER_POST_LIMIT: ${PEER_POST_LIMIT:?Size the aggregate proxy limit}
+      FERRULATCH_MAIL_KEY_FILE: /run/secrets/mail_key
+    secrets: [runtime_url, db_ca, mfa_key, mail_key]
+
+  worker:
+    <<: *service
+    restart: unless-stopped
+    command: [worker]
+    environment:
+      FERRULATCH_ENV: production
+      DATABASE_URL_FILE: /run/secrets/worker_url
+      DATABASE_CA_FILE: /run/secrets/db_ca
+      <<: *pages
+      SMTP_TEST_TO: ${SMTP_TEST_TO:-}
+      FERRULATCH_MAIL_KEY_FILE: /run/secrets/mail_key
+      SMTP_MODE: starttls
+      SMTP_HOST: ${SMTP_HOST:?Set an authenticated SMTP host}
+      SMTP_FROM: ${SMTP_FROM:?Set a verified sender}
+      SMTP_USERNAME_FILE: /run/secrets/smtp_user
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+    secrets: [worker_url, db_ca, mail_key, smtp_user, smtp_password]
+
+  proxy:
+    <<: *restricted
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    restart: unless-stopped
+    user: "101:101"
+    entrypoint: [nginx, -g, "daemon off;"]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m"]
+    ports: ["${HTTPS_BIND:-443}:8443"]
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - type: bind
+        source: ${FERRULATCH_APP_DIR:?Set the public application build directory}
+        target: /srv/app
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets: [tls_chain, tls_key]
+    depends_on: [auth]
+
+secrets:
+  worker_url:
+    file: ${FERRULATCH_SECRET_DIR}/worker_url
+  mail_key:
+    file: ${FERRULATCH_SECRET_DIR}/mail_key
+  operator_url:
+    file: ${FERRULATCH_SECRET_DIR}/operator_url
+  rotation_url:
+    file: ${FERRULATCH_SECRET_DIR}/rotation_url
+  migration_url:
+    file: ${FERRULATCH_SECRET_DIR:?Set an absolute secret directory}/migration_url
+  runtime_url:
+    file: ${FERRULATCH_SECRET_DIR}/runtime_url
+  db_ca:
+    file: ${FERRULATCH_SECRET_DIR}/db_ca
+  mfa_key:
+    file: ${FERRULATCH_SECRET_DIR}/mfa_key
+  smtp_user:
+    file: ${FERRULATCH_SECRET_DIR}/smtp_user
+  smtp_password:
+    file: ${FERRULATCH_SECRET_DIR}/smtp_password
+  tls_chain:
+    file: ${FERRULATCH_SECRET_DIR}/tls_chain
+  tls_key:
+    file: ${FERRULATCH_SECRET_DIR}/tls_key

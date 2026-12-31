@@ -1,0 +1,56 @@
+# Optional overlay. Only the HTTPS gateway publishes a loopback listener.
+x-private: &private
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 128
+  mem_limit: 512m
+
+services:
+  admin-api:
+    <<: *private
+    image: ${FERRULATCH_IMAGE:?Set a tested image digest}
+    command: [admin-serve]
+    user: "65532:65532"
+    restart: unless-stopped
+    networks: [studio_backend]
+    environment:
+      FERRULATCH_ENV: production
+      DATABASE_URL_FILE: /run/secrets/admin_url
+      DATABASE_CA_FILE: /run/secrets/db_ca
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set the application origin}
+      FERRULATCH_VERIFY_PATH: ${FERRULATCH_VERIFY_PATH:?Set the verification path}
+      FERRULATCH_RESET_PATH: ${FERRULATCH_RESET_PATH:?Set the reset path}
+      FERRULATCH_VERIFY_ALTERNATES: ${FERRULATCH_VERIFY_ALTERNATES:-}
+      FERRULATCH_RESET_ALTERNATES: ${FERRULATCH_RESET_ALTERNATES:-}
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:?Set the distinct HTTPS Studio origin}
+      FERRULATCH_ADMIN_KEY_FILE: /run/secrets/admin_key
+    secrets: [admin_url, db_ca, admin_key]
+
+  studio:
+    <<: *private
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    restart: unless-stopped
+    user: "101:101"
+    entrypoint: [nginx, -g, "daemon off;"]
+    networks: [studio_backend, studio_front]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m"]
+    ports: ["127.0.0.1:9443:8443"]
+    volumes:
+      - ./studio.conf:/etc/nginx/nginx.conf:ro
+    secrets: [admin_chain, admin_tls_key]
+    depends_on: [admin-api]
+
+networks:
+  studio_backend: {}
+  studio_front:
+    internal: true
+secrets:
+  admin_url:
+    file: ${FERRULATCH_SECRET_DIR}/admin_url
+  admin_key:
+    file: ${FERRULATCH_SECRET_DIR}/admin_key
+  admin_chain:
+    file: ${FERRULATCH_SECRET_DIR}/admin_chain
+  admin_tls_key:
+    file: ${FERRULATCH_SECRET_DIR}/admin_tls_key

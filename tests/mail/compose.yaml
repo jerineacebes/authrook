@@ -1,0 +1,52 @@
+# Disposable isolated rehearsal with no published ports.
+x-app: &app
+  image: ${TEST_IMAGE:?}
+  environment: &config
+    DATABASE_URL: postgres://postgres:disposable@db/postgres
+    PUBLIC_ORIGIN: http://localhost:8080
+    FERRULATCH_MAIL_KEY: ${TEST_MAIL_KEY:?}
+services:
+  db:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_PASSWORD: disposable
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  migrate:
+    <<: *app
+    command: [migrate]
+  auth:
+    <<: *app
+    environment:
+      <<: *config
+      FERRULATCH_VERIFY_PATH: ${TEST_VERIFY_PATH:?}
+      FERRULATCH_VERIFY_ALTERNATES: /approved
+      FERRULATCH_RESET_PATH: /account/reset
+      FERRULATCH_KEY: ${TEST_MFA_KEY:?}
+  worker:
+    <<: *app
+    command: [worker]
+    environment:
+      <<: *config
+      FERRULATCH_VERIFY_PATH: ${TEST_VERIFY_PATH:?}
+      FERRULATCH_VERIFY_ALTERNATES: /approved
+      FERRULATCH_RESET_PATH: /account/reset
+      SMTP_TEST_TO: synthetic-probe@example.test
+      SMTP_MODE: capture
+      SMTP_HOST: smtp
+      SMTP_FROM: accounts@example.test
+  smtp:
+    image: node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+    command: [node, /fixture.mjs]
+    volumes:
+      - ./fixture.mjs:/fixture.mjs:ro
+      - ../totp.mjs:/totp.mjs:ro
+networks:
+  default:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${TEST_SUBNET:?}
