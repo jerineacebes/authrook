@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join,resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { config, validate } from '../packages/cli/project.js';
+import { prepareUpgrade } from '../packages/cli/upgrade.js';
 import { createClient, AuthError, takeEmailToken } from '@ferrulatch/client';
 import { createAuth, AuthUnavailable } from '@ferrulatch/server';
 
@@ -18,6 +20,9 @@ test('CLI generates an isolated, pinned project without overwriting keys', t => 
   const config = () => readFileSync(join(cwd,'.ferrulatch','.env'),'utf8');
   const initial = config();
   assert.ok(initial.includes('PUBLIC_ORIGIN=http://localhost:3456'));
+  const key = initial.match(/^FERRULATCH_MAIL_KEY=([\w-]{43})$/m)?.[1];
+  assert.ok(key && !initial.includes('FERRULATCH_KEY=' + key));
+  assert.match(readFileSync(join(cwd,'.ferrulatch','compose.yaml'),'utf8'), /command: \[worker\]/);
   assert.ok(initial.includes('ghcr.io/jerineacebes/ferrulatch:' + cli('--version').stdout.trim()));
   assert.equal(cli('init').status,1);
   assert.ok(config() === initial);
@@ -155,6 +160,29 @@ test('client rejects malformed success payloads across routes', async () => {
   }
 });
 
+test('CLI upgrades the original mail template once and preserves credentials and subnet', () => {
+  const template = readFileSync('packages/cli/compose.yaml', 'utf8');
+  const legacy = readFileSync('tests/legacy-cli.yaml', 'utf8');
+  const subnet = '\nnetworks:\n  default:\n    ipam:\n      config:\n        - subnet: 10.32.4.0/24\n';
+  const settings = 'FERRULATCH_KEY=existing\nDB_PASSWORD=existing\n';
+  for (const suffix of ['', subnet]) {
+    const next = prepareUpgrade(settings, legacy + suffix, template);
+    assert.ok(next.settings.startsWith(settings));
+    assert.match(next.settings, /^FERRULATCH_MAIL_KEY=[\w-]{43}$/m);
+    assert.ok(next.yaml.endsWith(suffix));
+    assert.match(next.yaml, /command: \[worker\]/);
+    assert.deepEqual(prepareUpgrade(next.settings, next.yaml, template), next);
+  }
+  const outbox = readFileSync('tests/outbox-cli.yaml','utf8');
+  const previous = settings+'FERRULATCH_MAIL_KEY='+token+'\n';
+  const upgraded = prepareUpgrade(previous,outbox+subnet,template);
+  assert.equal(upgraded.settings,previous);
+  assert.ok(upgraded.yaml.endsWith(subnet));
+  assert.match(upgraded.yaml,/FERRULATCH_VERIFY_PATH/);
+  assert.match(upgraded.yaml,/FERRULATCH_RESET_PATH/);
+  assert.throws(() => prepareUpgrade(settings, legacy + '\n# customization', template), /Custom Compose/);
+});
+
 test('client rejects legacy seed disclosure and incomplete MFA responses', async () => {
   const codes = Array.from({length:8},(_,i)=>String(i).repeat(22));
   const enrollment = {grant:token,secret:'A'.repeat(32)};
@@ -227,4 +255,50 @@ test('headless policy exposes only validated public form settings', async () => 
     {...policy,passwordMinChars:65},{...policy,passwordMaxBytes:513},{...policy,loginLimit:4}]) {
     await assert.rejects(read(invalid),e=>e instanceof AuthError && e.code==='unavailable');
   }
+});
+
+test('CLI refuses ambiguous page settings, credential loss and conflicting project operations', t=>{
+  const cwd=mkdtempSync(join(tmpdir(),'ferrulatch-'));
+  t.after(()=>rmSync(cwd,{recursive:true}));
+  const cli=(...args)=>spawnSync(process.execPath,[resolve('packages/cli/bin.js'),...args],{cwd,encoding:'utf8'});
+  for(const args of [
+    ['--verify-path','//other.test'],['--reset-path','/api/auth/password'],['--reset-path','/a/../b'],
+    ['--verify-path','/same','--reset-path','/SAME'],['--verify-path','/a%2fb'],
+    ['--verify-path','/a\nINJECT=value'],['--subnet','10.256.0.0/24'],['--image','example:latest'],
+  ]) assert.equal(cli('init',...args).status,1);
+  assert.equal(cli('init','--verify-path','/welcome','--reset-path','/recover').status,0);
+  const path=name=>join(cwd,'.ferrulatch',name);
+  const original=readFileSync(path('.env'),'utf8');
+  const initial=config(original);
+  assert.equal(initial.FERRULATCH_VERIFY_PATH,'/welcome');
+  assert.equal(initial.FERRULATCH_RESET_PATH,'/recover');
+  assert.throws(()=>config(original+'PUBLIC_ORIGIN=http://localhost:3200\n'),/unique/);
+  assert.throws(()=>validate({...initial,FERRULATCH_MAIL_KEY:initial.FERRULATCH_KEY}),/credentials/);
+  assert.throws(()=>validate({...initial,STUDIO_PORT:initial.AUTH_PORT}),/distinct ports/);
+  const ring=JSON.stringify([{id:1,key:initial.FERRULATCH_KEY}]);
+  assert.ok(validate(config(original.replace(initial.FERRULATCH_KEY,"'"+ring+"'"))));
+  const template=readFileSync(path('compose.yaml'),'utf8');
+  assert.throws(()=>prepareUpgrade(original.replace(/^FERRULATCH_MAIL_KEY=.*\n/m,''),
+    readFileSync('tests/outbox-cli.yaml','utf8'),template),/Restore/);
+  assert.throws(()=>prepareUpgrade(original,template+'\n# customized',template),/Custom/);
+  assert.match(cli('studio','bootstrap').stderr,/Enable Studio/);
+  assert.match(cli('rollback').stderr,/No previous/);
+  writeFileSync(path('operation.lock'),'test');
+  assert.match(cli('start').stderr,/Another operation/);
+  assert.ok(readFileSync(path('.env'),'utf8')===original);
+});
+
+test('Studio packaging keeps the listener private and admin grants aligned',()=>{
+  const file=path=>readFileSync(path,'utf8').replaceAll('\r','');
+  const overlay=file('packages/cli/studio.yaml');
+  assert.match(overlay,/127\.0\.0\.1:\$\{STUDIO_PORT/);
+  assert.match(overlay,/network_mode: service:admin-api/);
+  assert.doesNotMatch(overlay,/8081:|FERRULATCH_MAIL_KEY|FERRULATCH_KEY:/);
+  assert.doesNotMatch(file('packages/cli/compose.yaml'),/ADMIN_KEY|STUDIO_DB_PASSWORD|admin-serve/);
+  assert.match(file('packages/cli/studio.conf'),/127\.0\.0\.1:8081/);
+  const grants=path=>file(path).split('grant execute on function studio.email_settings()')[1];
+  assert.ok(grants('packages/cli/studio.sql'));
+  assert.equal(grants('packages/cli/studio.sql'),grants('deploy/production/grants.sql'));
+  const routes=path=>file(path).split('\n').filter(l=>l.includes('location ~'));
+  assert.deepEqual(routes('packages/cli/studio.conf'),routes('deploy/production/studio.conf'));
 });

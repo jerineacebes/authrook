@@ -20,6 +20,12 @@
   },
   "files": [
     "bin.js",
+    "upgrade.js",
+    "project.js",
+    "stack.js",
+    "studio.yaml",
+    "studio.sql",
+    "studio.conf",
     "compose.yaml",
     "LICENSE-*"
   ]

@@ -1,0 +1,42 @@
+# Optional loopback HTTPS gateway. The API binds only inside its namespace.
+services:
+  admin-api:
+    image: ${FERRULATCH_IMAGE:?Missing image}
+    command: [admin-serve]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports: ["127.0.0.1:${STUDIO_PORT:?Missing Studio port}:8443"]
+    environment:
+      DATABASE_URL: postgres://ferrulatch_admin:${STUDIO_DB_PASSWORD:?Missing Studio password}@db/ferrulatch
+      ADMIN_ORIGIN: https://studio.localhost:${STUDIO_PORT}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Missing origin}
+      FERRULATCH_ADMIN_KEY: ${FERRULATCH_ADMIN_KEY:?Missing Studio key}
+      FERRULATCH_VERIFY_PATH: ${FERRULATCH_VERIFY_PATH:?Missing verification path}
+      FERRULATCH_RESET_PATH: ${FERRULATCH_RESET_PATH:?Missing reset path}
+  studio:
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    user: "101:101"
+    labels:
+      io.ferrulatch.local-gateway: "LOCAL_GATEWAY_REVISION"
+    entrypoint: [nginx, -g, "daemon off;"]
+    network_mode: service:admin-api
+    depends_on: [admin-api]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m"]
+    volumes:
+      - ./studio.conf:/etc/nginx/nginx.conf:ro
+      - ./tls:/tls:ro
+  operator:
+    image: ${FERRULATCH_IMAGE:?Missing image}
+    profiles: [operator]
+    command: [account-help]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: none
+    environment:
+      DATABASE_URL: postgres://ferrulatch:${DB_PASSWORD}@db/ferrulatch
