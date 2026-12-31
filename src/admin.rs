@@ -10,6 +10,7 @@ use ferrulatch::{
 use serde::Deserialize;
 use std::sync::Arc;
 
+mod dashboard;
 mod management;
 
 const COOKIE: &str = "__Host-ferrulatch-admin=";
@@ -94,6 +95,7 @@ pub async fn serve(db: Db, production: bool) -> anyhow::Result<()> {
         factor,
     });
     let app = Router::new()
+        .merge(dashboard::routes())
         .merge(management::routes())
         .route("/api/admin/setup", post(setup))
         .route("/api/admin/recover", post(recover))
@@ -116,7 +118,15 @@ pub async fn serve(db: Db, production: bool) -> anyhow::Result<()> {
                     (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
                     (
                         header::CONTENT_SECURITY_POLICY,
-                        "default-src 'none'; frame-ancestors 'none'",
+                        if response
+                            .headers()
+                            .get(header::CONTENT_TYPE)
+                            .is_some_and(|v| v == "text/html; charset=utf-8")
+                        {
+                            dashboard::CSP
+                        } else {
+                            "default-src 'none'; frame-ancestors 'none'"
+                        },
                     ),
                 ] {
                     response

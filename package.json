@@ -5,7 +5,10 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node --test tests/packages.test.mjs",
+    "test": "node --test tests/packages.test.mjs tests/studio.test.mjs",
     "packaging": "node scripts/pack.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^29.1.1"
   }
 }
