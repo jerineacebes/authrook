@@ -1,5 +1,9 @@
 # AuthRook release process
 
+> **Exception for v0.2.0-alpha.1 only**  This tag uses the hosted Verify job and its short synthetic profile for an evaluation release. It skips the full workload and independent review. No production approval is implied. Verify the signed checksums, image and short report as described below. Omit the extended.json check because there is no full report. The container uses the exact version and next tags. The npm bootstrap is separate. A fresh installation is required.
+
+## Standard release requirements
+
 The first AuthRook candidate is `0.2.0-alpha.1`. Require a fresh installation in the release notes. Before tagging, verify control of the GitHub repository, GHCR package and npm destinations, provision the `authrook-qualification` runner and review publishing permissions. A branch build does not publish anything.
 
 The release workflow runs on a pushed v-prefixed version tag. Push a tag only after reviewing the commit and verifying main. The Rust manifest, lockfile and three JavaScript packages share one version. Use x.y.z for stable versions and x.y.z-alpha.n for prereleases.

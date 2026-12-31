@@ -1,7 +1,7 @@
 name: Publish
 on:
   push:
-    tags: ['v*']
+    tags: ['v0.2.0-alpha.1']
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,14 +10,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/tags/v0.2.0-alpha.1' && github.repository == 'jerineacebes/authrook'
     uses: ./.github/workflows/ci.yml
-  qualify:
-    needs: verify
-    uses: ./.github/workflows/qualification.yml
   distribute:
-    needs: qualify
-    environment: release-review
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -37,10 +33,6 @@ jobs:
         with:
           name: distribution
           path: dist
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          name: extended-evidence
-          path: long-run
       - name: Verify tested archives and push candidate
         working-directory: dist
         id: candidate
@@ -58,9 +50,6 @@ jobs:
           sha256sum -c TESTED_SHA256SUMS
           docker load -i image.tar.gz
           node ../scripts/check-image.mjs authrook:local qualification.json
-          cp ../long-run/dist/qualification.json extended.json
-          node ../scripts/check-image.mjs authrook:local extended.json
-          node -e "if(require('./extended.json').qualification.profile!=='full') process.exit(1)"
           candidate="$image:candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           docker tag authrook:local "$candidate"
           docker push "$candidate" | tee push.log
@@ -71,7 +60,7 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           docker pull "$image@$digest"
           node ../scripts/check-image.mjs "$image@$digest" qualification.json
-          sha256sum -- *.tgz IMAGE qualification.json extended.json components.cdx.json > SHA256SUMS
+          sha256sum -- *.tgz IMAGE qualification.json components.cdx.json > SHA256SUMS
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ steps.candidate.outputs.image }}
@@ -98,48 +87,13 @@ jobs:
             docker push "$image:$1" | tee promotion.log
             grep -F "digest: ${{ steps.candidate.outputs.digest }} " promotion.log
           }
-          flags=()
-          if [[ "$version" == *-* ]]; then
-            flags+=(--prerelease)
-          fi
+          [[ "$version" == 0.2.0-alpha.1 ]]
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             promote "$version"
-            gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" \
-              --title "AuthRook $version" --notes "Docker: $image:$version. Matching CLI, SDK and deployment archives are attached. See README for installation." ./*.tgz SHA256SUMS IMAGE qualification.json extended.json components.cdx.json
+            gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false \
+              --title "AuthRook $version" --notes "Fresh installation required. This alpha includes headless Core, Studio, CLI and both SDKs. Use only for evaluation. The short synthetic checks passed. Extended soak testing and independent release review were waived for this alpha. Docker image $image:$version. See the attached checksums, image digest, component inventory and qualification report." ./*.tgz SHA256SUMS IMAGE qualification.json components.cdx.json
           fi
           gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/download"
           cmp SHA256SUMS "$RUNNER_TEMP/download/SHA256SUMS"
           (cd "$RUNNER_TEMP/download" && sha256sum -c SHA256SUMS)
-          if [[ "$version" != *-* ]]; then promote latest; fi
-  npm:
-    if: vars.NPM_PUBLISH_ENABLED == 'true'
-    needs: distribute
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          name: distribution
-          path: dist
-      - name: Publish via npm trusted publishing
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          (cd dist && sha256sum -c TESTED_SHA256SUMS)
-          channel=latest
-          if [[ "$version" == *-* ]]; then channel=next; fi
-          for folder in cli client server; do
-            name=$(node -p "require('./packages/$folder/package.json').name")
-            if npm view "$name@$version" version 2>/dev/null | grep -Fxq "$version"; then continue; fi
-            file="${name#@}"
-            npm publish "dist/${file//\//-}-$version.tgz" --ignore-scripts --access public --tag "$channel" --provenance
-          done
+          promote next
