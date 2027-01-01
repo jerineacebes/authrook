@@ -9,7 +9,7 @@ COPY src/admin/dashboard src/admin/dashboard
 COPY brand brand
 RUN npm run studio:build
 
-FROM rust:1.96-bookworm@sha256:a339861ae23e9abb272cea45dfafde21760d2ce6577a70f8a926153677902663 AS builder
+FROM rust:1.101-bookworm@sha256:2c873f08f668851095c2df73442a1a3097ba696d5a3ad46b05b52b69cf6b2e19 AS builder
 # Release target is Linux amd64. Keep build tools and the distro out of the runtime.
 RUN rustup target add x86_64-unknown-linux-musl && apt-get update && apt-get install -y --no-install-recommends musl-tools
 WORKDIR /build
