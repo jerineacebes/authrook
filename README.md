@@ -18,7 +18,7 @@ You build the sign-in screens. AuthRook handles email verification, MFA and sess
   <a href="#quick-start">Quick start</a> Â· <a href="#architecture">Architecture</a> Â· <a href="#documentation">Documentation</a> Â· <a href="ROADMAP.md">Roadmap</a> Â· <a href="SECURITY.md">Security</a>
 </p>
 
-> **Early development · Evaluation only.** Use synthetic accounts and a disposable database. AuthRook has not been independently audited. [v0.2.0](https://github.com/jerineacebes/authrook/releases/tag/v0.2.0) requires a fresh installation.
+> **Early development · Evaluation only.** Use synthetic accounts and a disposable database. AuthRook has not been independently audited. [v0.3.0](https://github.com/jerineacebes/authrook/releases/tag/v0.3.0) requires a fresh installation.
 
 ![AuthRook Studio overview with hourly sign-ins, recent activity and service health](docs/assets/studio-overview.png)
 
