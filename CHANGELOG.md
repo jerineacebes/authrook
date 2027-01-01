@@ -4,6 +4,9 @@
 
 ## [0.2.0](https://github.com/jerineacebes/authrook/releases/tag/v0.2.0)
 
+- feat(release): publish to latest starting at 0.2.0 and review only majors ([#19](https://github.com/jerineacebes/authrook/pull/19))
+
+
 **Evaluation only.** Start in a fresh directory with disposable data and synthetic accounts. This release uses the short qualification profile. Major releases require extended qualification and manual approval.
 
 - Migrated Studio to React, Vite, TypeScript and TanStack Query. Dashboard and profile reads use one request each and require schema 13.
