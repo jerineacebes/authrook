@@ -1,8 +1,8 @@
 # AuthRook production profile
 
-This is a reference deployment for staging with synthetic users. The service is still alpha. Complete the remaining [release gates](../../PRODUCTION_READINESS.md) before accepting real accounts. Do not point the rehearsal script at live credentials.
+This is a reference deployment for staging with synthetic users. Complete the remaining [release gates](../../PRODUCTION_READINESS.md) before accepting real accounts. Do not point the rehearsal script at live credentials.
 
-**Fresh install only for this alpha.** Use an empty dedicated database and new credentials. Never point this release at a previous alpha database.
+**Fresh install only for 0.2.0.** Use an empty dedicated database and new credentials. Never point this release at a previous prerelease database.
 
 ## Release artifacts
 

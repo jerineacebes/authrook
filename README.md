@@ -10,7 +10,7 @@ You build the sign-in screens. AuthRook handles email verification, MFA and sess
 
 <p align="center">
   <a href="https://github.com/jerineacebes/authrook/actions/workflows/ci.yml"><img alt="Verify on main" src="https://github.com/jerineacebes/authrook/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/jerineacebes/authrook/releases"><img alt="Latest release including prereleases" src="https://img.shields.io/github/v/release/jerineacebes/authrook?include_prereleases&amp;color=108765"></a>
+  <a href="https://github.com/jerineacebes/authrook/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/jerineacebes/authrook?color=108765"></a>
   <a href="#license"><img alt="MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-526479"></a>
 </p>
 
@@ -18,7 +18,7 @@ You build the sign-in screens. AuthRook handles email verification, MFA and sess
   <a href="#quick-start">Quick start</a> Â· <a href="#architecture">Architecture</a> Â· <a href="#documentation">Documentation</a> Â· <a href="ROADMAP.md">Roadmap</a> Â· <a href="SECURITY.md">Security</a>
 </p>
 
-> **Alpha Â· Evaluation only.** Use synthetic accounts and a disposable database. AuthRook has not been independently audited. [v0.2.0-alpha.2](https://github.com/jerineacebes/authrook/releases/tag/v0.2.0-alpha.2) requires a fresh installation.
+> **Early development · Evaluation only.** Use synthetic accounts and a disposable database. AuthRook has not been independently audited. [v0.2.0](https://github.com/jerineacebes/authrook/releases/tag/v0.2.0) requires a fresh installation.
 
 ![AuthRook Studio overview with hourly sign-ins, recent activity and service health](docs/assets/studio-overview.png)
 
@@ -29,10 +29,10 @@ You build the sign-in screens. AuthRook handles email verification, MFA and sess
 With Node.js 22.13+ on 22.x or Node.js 24+ and Docker running, open a fresh directory and run the guided setup.
 
 ~~~sh
-npx authrook@0.2.0-alpha.2 init
+npx authrook init
 ~~~
 
-Choose **Quick start** to try the demo and Studio. Choose **Connect an existing app** to use your own frontend. Run `npx authrook@0.2.0-alpha.2 doctor` to check your environment.
+Choose **Quick start** to try the demo and Studio. Choose **Connect an existing app** to use your own frontend. Run `npx authrook doctor` to check your environment.
 
 ### Run from source
 
@@ -111,7 +111,7 @@ Here `email` comes from a submitted form. Show a generic acknowledgment and hand
 
 ## Security and contributions
 
-[Report vulnerabilities privately](https://github.com/jerineacebes/authrook/security/advisories/new). Only `main` receives fixes during the alpha. Read the [security policy](SECURITY.md) before testing and the [contributing guide](CONTRIBUTING.md) before opening a pull request.
+[Report vulnerabilities privately](https://github.com/jerineacebes/authrook/security/advisories/new). Only `main` receives fixes. Read the [security policy](SECURITY.md) before testing and the [contributing guide](CONTRIBUTING.md) before opening a pull request.
 
 ## License
 

@@ -51,7 +51,7 @@ Route `/api/auth/*` from your application origin to `http://127.0.0.1:8080`. Hos
 
 ## Project identity and recovery
 
-Start this alpha in an empty directory. The CLI creates `.authrook/` and pins the project, database volume and network in `storage.json` on first startup. Restore incomplete projects from backup. Use one source per key, either a literal setting or its `_FILE` form. Relative files resolve inside the project directory.
+Start a new project in an empty directory. The CLI creates `.authrook/` and pins the project, database volume and network in `storage.json` on first startup. Restore incomplete projects from backup. Use one source per key, either a literal setting or its `_FILE` form. Relative files resolve inside the project directory.
 
 Keep the entire project private. The temporary candidates, `transition.json` and `previous.json` can contain credentials. After an interruption check the PID in `operation.lock` and remove that lock only after the process has stopped. Run `npx authrook start` to finish a pending file transition. Do not edit the journal, reinitialize or regenerate keys. If the CLI reports unexpected file changes, restore the original project files before retrying.
 

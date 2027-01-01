@@ -27,7 +27,7 @@ AuthRook is a self-hosted, single-project authentication service. Keep Core appl
 - Do not persist private Studio data or credentials. Cancel superseded reads, clear sensitive screens on sign-out and avoid background session renewal or automatic retries of writes. Retain cursor pagination and consolidated dashboard/profile reads.
 - Maintain the Studio asset allowlist across Rust and both gateway configs. Update CSP deliberately. Keep browser SDK secrets out of bundles.
 - When the schema advances, align the Docker schema label, CLI compatibility and rollback checks, migration packaging, evidence metadata, installation tests and deployment docs. Verify upgrades and reject incompatible rollback.
-- Pin external GitHub Actions to full commit SHAs and container bases to digests. Never execute PR code on the privileged qualification runner. Keep publishing credentials short-lived and stable releases behind review.
+- Pin external GitHub Actions to full commit SHAs and container bases to digests. Never execute PR code on the privileged qualification runner. Keep publishing credentials short-lived and major releases behind review.
 
 ## Checks
 
@@ -41,6 +41,6 @@ Use Node 22.13+ on 22.x or Node 24, Rust 1.96 and Docker Compose v2 with Linux c
 
 ## Pull requests and publishing
 
-Use Conventional Commit PR titles. A merged feature, fix or performance change can publish a public alpha of all three packages, the GHCR image and a GitHub prerelease. Use `docs:`, `test:`, `ci:`, `style:` or `chore:` for maintenance-only PRs. Include compatibility, migration and rollback notes.
+Use Conventional Commit PR titles. Qualifying merges to `main` publish the CLI, SDKs and GHCR image to `latest` and create a regular GitHub release. The first version is `0.2.0`. Use `fix:` or `perf:` for patches and `feat:` for minor releases. A breaking title such as `feat!:` bumps the minor version before 1.0 and the major version afterward. Use `docs:`, `test:`, `ci:`, `style:` or `chore:` for maintenance-only PRs. Include compatibility, migration and rollback notes.
 
-Do not hand-bump release versions, move published tags or publish from a workstation. Versions are stamped on release commits. Stable promotion requires explicit dispatch, full qualification and approval. Test release changes using temporary repositories and synthetic registry metadata without publishing.
+Do not hand-bump release versions, move published tags or publish from a workstation. Versions are stamped on release commits. Only major releases require extended qualification and manual release approval. Request 1.0.0 through Prepare release on main. Do not dispatch or approve a release without authorization. Test changes using temporary repositories and synthetic registry metadata. Preserve the checks in [RELEASING.md](RELEASING.md).

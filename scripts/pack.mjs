@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
 const version = readFileSync('Cargo.toml', 'utf8').match(/^version = "(.+)"$/m)[1];
-assert.match(version, /^\d+\.\d+\.\d+(-[a-z]+\.\d+)?$/);
+assert.match(version, /^\d+\.\d+\.\d+$/);
 if (process.env.GITHUB_REF_TYPE === 'tag') assert.equal(process.env.GITHUB_REF_NAME, 'v' + version);
 const out = resolve('dist');
 mkdirSync(out, { recursive: true });

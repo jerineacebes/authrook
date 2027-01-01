@@ -86,7 +86,7 @@ Session validation requires exactly one cookie with the configured name and 43 u
 
 ## Deployment contract
 
-The root Compose project and CLI are for loopback development. Use the [production profile and deployment guide](../deploy/production/README.md) for an isolated staging rehearsal. The service remains alpha. External HTTPS deployments must now set `AUTHROOK_ENV=production` for all commands and provision separate roles before upgrading.
+The root Compose project and CLI are for loopback development. Use the [production profile and deployment guide](../deploy/production/README.md) for an isolated staging rehearsal. Use synthetic accounts while production readiness remains under review. External HTTPS deployments must now set `AUTHROOK_ENV=production` for all commands and provision separate roles before upgrading.
 
 Build with `docker build -t authrook:local .`. Run `migrate` once per database before a new deployment. The default `serve` command listens on port 8080. Run `worker` continuously for email. Each command uses its own DATABASE_URL in production. See the [mail runbook](../deploy/production/MAIL.md) for upgrades, retries and `mail-status`. Migrations are embedded in the image and expect a dedicated PostgreSQL database.
 

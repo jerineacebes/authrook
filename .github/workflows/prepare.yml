@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: Promote the latest published alpha from main for stable review
+        description: Request the first major release (1.0.0) from main for review
         type: boolean
         required: true
         default: false
@@ -29,8 +29,13 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Check stable prerequisites before reserving a version
-        if: github.event_name == 'workflow_dispatch'
+      - id: version
+        name: Resolve the merged PR and allocate a shared version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release.mjs prepare
+      - name: Check major release prerequisites before reserving a version
+        if: steps.version.outputs.major == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PEAK: ${{ vars.QUALIFY_RPS }}
@@ -43,11 +48,6 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/environments/release-review" |
             jq -e '(.can_admins_bypass == false) and any(.protection_rules[];
               .type == "required_reviewers" and .prevent_self_review and (.reviewers | length > 0))'
-      - id: version
-        name: Resolve the merged PR and allocate a shared version
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/release.mjs prepare
       - name: Stamp an immutable release commit off main
         if: steps.version.outputs.create == 'true'
         env:

@@ -1,4 +1,4 @@
-<!-- Use a Conventional Commit title. Merging release changes to main automatically publishes an alpha. See RELEASING.md for maintenance prefixes and stable approval. -->
+<!-- Use a Conventional Commit title. Merging release changes to main publishes to latest after checks. See RELEASING.md for maintenance prefixes and major release approval. -->
 
 <!-- Report vulnerabilities privately at https://github.com/jerineacebes/authrook/security/advisories/new. -->
 ## Summary
