@@ -8,3 +8,8 @@ brand/*
 !migrations/
 !LICENSE-*
 **/.authrook
+
+!package.json
+!package-lock.json
+!vite.config.mjs
+!packages/*/package.json

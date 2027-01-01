@@ -1,16 +1,28 @@
-import * as monitoring from './monitoring.mjs';
-import * as settings from './settings.mjs';
-import * as accounts from './accounts.mjs';
-import {routes, shell, overview, entrance, signIn, waiting, unavailable, icon} from './views.mjs';
+import * as monitoring from './monitoring';
+import * as settings from './settings';
+import * as accounts from './accounts';
+import {routes, paths} from './views';
+import {Shell, entrance, signIn, waiting, unavailable, type Route} from './layout';
+import {Overview, type Dashboard} from './overview';
+import {createRoot} from 'react-dom/client';
+import {flushSync} from 'react-dom';
+import type {ReactNode} from 'react';
+import {QueryClient} from '@tanstack/react-query';
 
-async function request(fetch, signal, path, body) {
+import type {User, Session, Page, Profile, Selection, Read} from './accounts';
+type Owner = {role:string;project:string;recent:boolean;expiresIn:number};
+type ApiError = Error & {status?:number;retry?:number;code?:string};
+type Change = {user:User;key:string;session:Session|undefined;edit?:never} |
+  {edit:ReturnType<typeof settings.prepare>;user?:never;key?:never};
+
+async function request(fetch:typeof globalThis.fetch, signal:AbortSignal, path:string, body?:object) {
   const response = await fetch('/api/admin/'+path, {
     signal, credentials:'same-origin', mode:'same-origin', redirect:'error',
     cache:'no-store', referrerPolicy:'same-origin',
     ...(body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {})
   });
   if (!response.ok) {
-    const error = new Error('Studio request failed');
+    const error:ApiError = new Error('Studio request failed');
     error.status = response.status;
     error.retry = Number(response.headers.get('Retry-After'));
     if (response.status===403) error.code = (await response.json().catch(()=>null))?.code;
@@ -18,35 +30,44 @@ async function request(fetch, signal, path, body) {
   }
   const result = await response.json();
   if (!result?.data) throw new Error('Invalid response');
-  return result.data;
+  return result;
 }
 
-export function mount(win, fetch) {
-  const doc = win.document, root = doc.getElementById('studio');
+export function mount(win:Window & typeof globalThis, fetch:typeof globalThis.fetch) {
+  const doc = win.document, root = doc.getElementById('studio')!;
+  const view = createRoot(root);
+  const queries = new QueryClient({defaultOptions:{queries:{
+    retry:false, networkMode:'always', gcTime:0, staleTime:0,
+    refetchOnWindowFocus:false, refetchOnReconnect:false, structuralSharing:false
+  }}});
   const channel = win.BroadcastChannel && new win.BroadcastChannel('authrook.studio');
-  const currentRoute = () => {
+  const currentRoute = ():Route => {
     const key = win.location.hash.slice(1);
-    return Object.hasOwn(routes,key) ? key : 'overview';
+    return Object.hasOwn(routes,key) ? key as Route : 'overview';
   };
-  let active, deadline, expiry, state, project, route, appearance='System';
-  let cursors=[], next, sessionPages=[], filters={};
-  let detail, records, pendingChange, recent, verifyingId;
+  let active:AbortController|undefined, deadline:number|undefined, expiry:number|undefined;
+  let state:string, project:string|undefined, route:Route|undefined, appearance='System';
+  let cursors:string[]=[], next:string|undefined, sessionPages:string[]=[], filters:Record<string,string>={};
+  let detail:Profile|undefined, records:Page<User>|Page<Session>|settings.Settings|undefined, pendingChange:Change|undefined;
+  let recent=false, verifyingId:Selection|null=null;
   const pages = () => detail ? sessionPages : cursors;
   const target = () => detail ? {id:detail.user.id} : null;
   const dark = win.matchMedia?.('(prefers-color-scheme: dark)');
   const applyTheme = () => {
     doc.documentElement.dataset.appearance = appearance==='System' ? (dark?.matches?'Dark':'Light') : appearance;
-    for(const button of root.querySelectorAll('[data-theme]')) {
+    for(const button of root.querySelectorAll<HTMLElement>('[data-theme]')) {
       button.setAttribute('aria-pressed',String(button.dataset.theme===appearance));
     }
   };
   dark?.addEventListener('change', applyTheme);
-  function render(markup) {
-    root.innerHTML = markup;
+  function render(content:ReactNode) {
+    // Clear sensitive screens synchronously, including pagehide and sign-out.
+    flushSync(()=>view.render(content));
     applyTheme();
   }
   function cancel() {
     active?.abort();
+    queries.clear();
     active = undefined;
     win.clearTimeout(deadline);
   }
@@ -54,13 +75,15 @@ export function mount(win, fetch) {
     cancel();
     win.clearTimeout(expiry);
     project = route = next = undefined;
-    detail = records = pendingChange = recent = verifyingId = undefined;
+    detail = records = pendingChange = undefined;
+    recent=false;
+    verifyingId=null;
     sessionPages = [];
     cursors = [];
     filters = {};
-    root.replaceChildren();
+    render(null);
   }
-  function signedOut(message) {
+  function signedOut(message?:string) {
     clear();
     state = 'signed-out';
     render(signIn(message));
@@ -70,57 +93,65 @@ export function mount(win, fetch) {
   }
   // A superseded request may still finish, even after abort. Only its
   // initiating operation may commit the result to the current screen.
-  async function run(work, failure) {
+  async function run(work:(get:Read, signal:AbortSignal)=>Promise<()=>unknown>, failure:(error:ApiError)=>unknown) {
     cancel();
     const controller = active = new AbortController();
     deadline = win.setTimeout(()=>controller.abort(),12000);
-    const get = (path, body) => request(fetch,controller.signal,path,body);
+    const get:Read = async (path,body) => (await request(fetch,controller.signal,path,body)).data;
     try {
-      const commit = await work(get);
+      const commit = await work(get,controller.signal);
       if(active===controller) {
         if(controller.signal.aborted) throw new Error('Timeout');
         commit();
       }
     } catch(error) {
-      if(active===controller) failure(error);
+      if(active===controller) failure(error as ApiError);
     } finally {
       if(active===controller) cancel();
     }
   }
-  function screen(content) {
-    render(shell(project,route,content));
-    root.querySelector('main').focus({preventScroll:true});
+  function screen(content:ReactNode) {
+    render(<Shell project={project!} route={route!}>{content}</Shell>);
+    root.querySelector('main')!.focus({preventScroll:true});
     win.scrollTo(0,0);
   }
-  function load(reset=true, selection=null, banner='') {
+  function load(reset=true, selection:Selection|null=null, banner:ReactNode=null):Promise<void> {
     const returning = Boolean(project) || state==='authenticated';
     if (route!==currentRoute()) filters={};
     const pageRoute = route = currentRoute();
     if (reset) cursors=[];
     if (!selection?.page) sessionPages=[];
     const cursor = (selection ? sessionPages : cursors).at(-1);
-    next = records = detail = pendingChange = verifyingId = undefined;
+    next = records = detail = pendingChange = undefined;
+    verifyingId=null;
     state = 'loading';
     const pending = waiting('Loading '+routes[route].toLowerCase()+'…');
-    render(project ? shell(project,route,banner+pending) : entrance(waiting('Checking session…')));
-    return run(async get=>{
+    root.querySelector<HTMLElement>('[data-action=menu][aria-expanded=true]')?.click();
+    render(project ? <Shell project={project} route={route}>{banner}{pending}</Shell>
+      : entrance(waiting('Checking session…')));
+    return run(async (_,signal)=>{
       const started = Date.now();
-      const owner = await get('me');
-      if(owner.role!=='owner' || typeof owner.project!=='string' || !Number.isFinite(owner.expiresIn)) {
-        throw new Error('Invalid session');
-      }
       const params = new URLSearchParams(pageRoute==='audit'?filters:{});
       if(cursor) params.set(pageRoute==='audit'?'before':'after',cursor);
       const query = params.toString() ? '?'+params : '';
-      let result;
-      if (selection) {
-        result = await accounts.lookup(get, selection, cursor);
-      } else if (pageRoute==='overview') {
-        const [overview,health,audit] = await Promise.all([get('overview'),get('health'),get('audit')]);
-        result = {overview,health,audit};
-      } else {
-        result = {[pageRoute]:await get(pageRoute+query)};
-      }
+      // Only the active read exists in memory. Keep email, IDs and filters out of keys.
+      const {owner,result} = await queries.fetchQuery({
+        queryKey:['studio',pageRoute,selection?'profile':'page'],
+        queryFn:async ({signal:querySignal})=>{
+          let session:Owner|undefined;
+          const read:Read = async (path,body)=>{
+            const response = await request(fetch,AbortSignal.any([signal,querySignal]),path,body);
+            session=response.session;
+            return response.data;
+          };
+          const result=selection ? await accounts.lookup(read,selection,cursor)
+            : await read(pageRoute==='overview'?'dashboard':pageRoute+query);
+          if(session?.role!=='owner' || typeof session.project!=='string' || !Number.isFinite(session.expiresIn)) {
+            throw new Error('Invalid session');
+          }
+          return {owner:session,result};
+        }
+      });
       return ()=>{
         if(doc.hidden) {
           clear();
@@ -136,64 +167,72 @@ export function mount(win, fetch) {
         win.clearTimeout(expiry);
         expiry=win.setTimeout(expire,remaining);
         if (selection) {
-          detail=result;
+          detail=result as Profile;
           next=detail.sessions.next;
           if (selection.session) return review('revoke-session',selection.session);
-          screen(banner+accounts.profile(detail,sessionPages.length));
+          screen(<>{banner}{accounts.profile(detail,sessionPages.length)}</>);
         } else {
-          records=result[route];
-          next=records.next;
-          const content=accounts.directory(route)?accounts.list(route,records,cursors.length)
-            : route==='policy'||route==='email'?settings.render(route,records,recent)
-            : route==='overview'?overview(result)
-            : monitoring.render(route,records,cursors.length,filters);
-          screen(banner+content);
+          if (pageRoute==='overview') {
+            return screen(<>{banner}<Overview {...result as Dashboard}/></>);
+          }
+          next=(result as {next?:string}).next;
+          let content:ReactNode;
+          if(accounts.directory(pageRoute)) {
+            records=result as Page<User>|Page<Session>;
+            content=accounts.list(pageRoute,records,cursors.length);
+          } else if (pageRoute==='policy'||pageRoute==='email') {
+            records=result as settings.Settings;
+            content=settings.render(records,recent);
+          } else {
+            content=monitoring.render(pageRoute,result,cursors.length,filters);
+          }
+          screen(<>{banner}{content}</>);
         }
       };
     },error=>{
       if(error.status===401) return returning ? expire() : signedOut();
-      if (selection && project && [400,404].includes(error.status)) {
+      if (selection && project && [400,404].includes(error.status??0)) {
         const message = error.status===400 ? 'Enter a complete email address or user ID.' :
           selection.term ? 'No account matches this email or user ID.' : 'This account is no longer available.';
-        return load(false,null,banner+accounts.notice(message,true));
+        return load(false,null,<>{banner}{accounts.notice(message,true)}</>);
       }
       clear();
       state='unavailable';
-      render(entrance('<div>'+banner+unavailable()+'</div>'));
+      render(entrance(<div>{banner}{unavailable()}</div>));
     });
   }
-  function review(key,session) {
-    const user = detail.user;
+  function review(key:string,session?:Session) {
+    const user = detail!.user;
     const markup = accounts.review(user,key,session);
     if (!recent) return verify(user.id);
     pendingChange = {user,key,session};
     state='review';
     screen(markup);
-    root.querySelector('#confirmation, #confirm [data-action="cancel"]').focus();
+    root.querySelector<HTMLElement>('#confirmation, #confirm [data-action="cancel"]')!.focus();
   }
-  function prepareSettings(form,test=false) {
+  function prepareSettings(form:HTMLFormElement,test=false) {
     if (!recent) return verify(null);
     try {
-      const edit=settings.prepare(records,form,project,test);
+      const edit=settings.prepare(records as settings.Settings,form,project!,test);
       pendingChange={edit};
       state='review';
       screen(settings.review(edit));
-      root.querySelector('#confirm [data-action=cancel]').focus();
+      root.querySelector<HTMLButtonElement>('#confirm [data-action=cancel]')!.focus();
     } catch(error) {
-      form.querySelector('[role=alert]').textContent=error.message;
+      form.querySelector<HTMLElement>('[role=alert]')!.textContent=(error as Error).message;
     }
   }
-  function verify(id) {
+  function verify(id?:string|null) {
     // Never carry a pending mutation across a proof or cookie rotation.
     pendingChange = records = detail = undefined;
     state='verify';
     render(signIn('',true));
     verifyingId=id ? {id} : null;
-    root.querySelector('#password').focus();
+    root.querySelector<HTMLInputElement>('#password')!.focus();
   }
-  function commitChange(form) {
+  function commitChange(form:HTMLFormElement) {
     const change = pendingChange;
-    if (!change || (change.key==='delete' && form.elements.confirmation.value!==change.user.email)) return;
+    if (!change || (change.key==='delete' && (form.elements.namedItem('confirmation') as HTMLInputElement).value!==change.user.email)) return;
     pendingChange = undefined;
     state='saving';
     render(entrance(waiting('Applying change…')));
@@ -224,14 +263,14 @@ export function mount(win, fetch) {
         : 'Change not confirmed. Check the account and audit log before trying again.';
       detail = records = undefined;
       state='uncertain';
-      screen(accounts.notice(message,true)+'<div class="account-tools"><button data-action="back">Reload list</button><a href="#audit">Open audit log</a></div>');
+      screen(<>{accounts.notice(message,true)}<div className="account-tools"><button data-action="back">Reload list</button><a href="#audit">Open audit log</a></div></>);
     });
   }
-  function login(form) {
+  function login(form:HTMLFormElement) {
     const verification=state==='verify';
     const selection=verifyingId;
     state='signing-in';
-    const values = {password:form.elements.password.value,code:form.elements.code.value};
+    const values = {password:(form.elements.namedItem('password') as HTMLInputElement).value,code:(form.elements.namedItem('code') as HTMLInputElement).value};
     form.reset();
     render(entrance(waiting(verification?'Verifying…':'Signing in…')));
     return run(async get=>{
@@ -245,13 +284,13 @@ export function mount(win, fetch) {
       };
     },error=>{
       if(error.status===429) {
-        const seconds = error.retry>0 ? error.retry : 60;
+        const seconds = error.retry && error.retry>0 ? error.retry : 60;
         const msg='Too many attempts. Try again in '+seconds+' seconds.';
         if (verification) {
           state='verify';
           render(signIn(msg,true));
         } else signedOut(msg);
-        const submit=root.querySelector('[type="submit"]');
+        const submit=root.querySelector<HTMLButtonElement>('[type="submit"]')!;
         submit.disabled=true;
         win.setTimeout(()=>{submit.disabled=false;},seconds*1000);
       } else if(verification) {
@@ -279,7 +318,7 @@ export function mount(win, fetch) {
   }
   root.addEventListener('submit',event=>{
     event.preventDefault();
-    const form=event.target;
+    const form=event.target as HTMLFormElement;
     if (state==='ready' && form.matches('#audit-filters')) {
       const query=monitoring.readFilters(form);
       if (!query) return;
@@ -288,35 +327,35 @@ export function mount(win, fetch) {
     } else if (state==='ready' && form.classList.contains('settings')) {
       prepareSettings(form);
     } else if (state==='ready' && form.id==='search') {
-      load(false,{term:form.elements.term.value});
+      load(false,{term:(form.elements.namedItem('term') as HTMLInputElement).value});
     } else if (state==='review' && form.id==='confirm') {
       commitChange(form);
-    } else if ((state==='signed-out' || state==='verify') && !form.querySelector('[type="submit"]').disabled) {
+    } else if ((state==='signed-out' || state==='verify') && !form.querySelector<HTMLButtonElement>('[type="submit"]')!.disabled) {
       login(form);
     }
   });
   root.addEventListener('input',event=>{
-    if (event.target.id==='confirmation' && pendingChange?.key==='delete') {
-      root.querySelector('#confirm [type="submit"]').disabled=event.target.value!==pendingChange.user.email;
+    if ((event.target as HTMLInputElement).id==='confirmation' && pendingChange?.key==='delete') {
+      root.querySelector<HTMLButtonElement>('#confirm [type="submit"]')!.disabled=(event.target as HTMLInputElement).value!==pendingChange.user.email;
     }
   });
   root.addEventListener('click',event=>{
-    const button = event.target.closest('button');
-    if(event.target.closest('nav a[aria-current]')) {
+    const button = (event.target as Element).closest('button');
+    if((event.target as Element).closest('nav a[aria-current]')) {
       if (detail) return load();
-      root.querySelector('[aria-expanded="true"]')?.click();
+      root.querySelector<HTMLElement>('[aria-expanded="true"]')?.click();
     }
     if(!button || button.disabled) return;
     const {theme,action,user,change,session} = button.dataset;
     if (state==='ready' && action==='verify-settings') return verify(null);
-    if (state==='ready' && button.dataset.test) return prepareSettings(button.form,true);
+    if (state==='ready' && button.dataset.test) return prepareSettings(button.form!,true);
     if (state==='ready' && accounts.directory(route)) {
       if (user!==undefined) {
-        const row=records.items[user];
-        return load(false,{id:route==='users'?row.id:row.userId});
+        const row=(records as Page<User|Session>).items[Number(user)];
+        return load(false,{id:'userId' in row?row.userId:row.id});
       }
       if (change==='revoke-session') {
-        const row=(detail?.sessions ?? records).items[session];
+        const row=(detail?.sessions ?? records as Page<Session>).items[Number(session)];
         if (!detail) return load(false,{id:row.userId, session:row});
         return review(change,row);
       }
@@ -325,15 +364,15 @@ export function mount(win, fetch) {
     if(theme) { appearance=theme; applyTheme(); return; }
     switch(action) {
       case 'menu': {
-        const opened = root.querySelector('.layout').classList.toggle('open');
+        const opened = root.querySelector<HTMLElement>('.layout')!.classList.toggle('open');
         button.setAttribute('aria-expanded',String(opened));
         break;
       }
       case 'show': {
-        const password=doc.getElementById('password'), show=password.type==='password';
+        const password=doc.getElementById('password') as HTMLInputElement, show=password.type==='password';
         password.type=show?'text':'password';
         button.setAttribute('aria-label',show?'Hide password':'Show password');
-        button.innerHTML=icon(show?'hide':'eye');
+        button.querySelector('path')!.setAttribute('d',paths[show?'hide':'eye']);
         break;
       }
       case 'retry': load(); break;
@@ -351,10 +390,10 @@ export function mount(win, fetch) {
     }
   });
   root.addEventListener('keydown',e=>{
-    if(e.key==='Escape') root.querySelector('[aria-expanded="true"], [data-action="cancel"]')?.click();
+    if(e.key==='Escape') root.querySelector<HTMLElement>('[aria-expanded="true"], [data-action="cancel"]')?.click();
   });
-  function inspect(event) {
-    const bar=event.target.closest('.bar');
+  function inspect(event:Event) {
+    const bar=(event.target as Element).closest('.bar');
     const period=root.querySelector('.activity .panel-head span');
     if(bar && period) period.textContent = ['focusin','pointerover'].includes(event.type) ?
       bar.getAttribute('aria-label') : 'Last 24 hours';
@@ -379,5 +418,3 @@ export function mount(win, fetch) {
   });
   return load();
 }
-
-if(typeof window!=='undefined') mount(window,window.fetch.bind(window));

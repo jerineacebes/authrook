@@ -26,7 +26,7 @@ Confirm revocation succeeded and the private port is closed. Disable the databas
 
 ## Use the dashboard
 
-Open the root of `ADMIN_ORIGIN` through the private connection, for example `https://studio.example.net:9443/`. The same private service serves the dashboard and its API. Deploy the current [gateway configuration](studio.conf) with the matching image. Recreate the gateway after configuration changes. The dashboard files are compiled into the Rust executable and served with no caching. No JavaScript build step, public frontend, CDN or additional container is required.
+Open the root of `ADMIN_ORIGIN` through the private connection, for example `https://studio.example.net:9443/`. The same private service serves the dashboard and its API. Deploy the current [gateway configuration](studio.conf) with the matching image. Recreate the gateway after configuration changes. The dashboard files are compiled into the Rust executable and served with no caching. The image build bundles Studio with Vite. No Node.js runtime, CDN or additional container is required.
 
 1. For a new installation, [enroll the owner](#enroll-the-first-owner) first. Setup and recovery still use the protected operator and API procedures. Sign in with the owner password and a fresh six-digit authenticator code. Application credentials have no access.
 2. Confirm the project in the header matches your application's public host. The overview shows total accounts, current application sessions, confirmed MFA enrollments and sign-in activity. Hover over an hourly bar or focus it with the keyboard for details. Use **Refresh** for a new snapshot. [Metric definitions](MANAGEMENT.md#private-http-contract) explain the reporting window.
@@ -63,7 +63,7 @@ These changes require recent MFA. If prompted, verify your identity and review t
 
 ## Manage users and sessions
 
-Deploy the updated image and [private gateway configuration](studio.conf) together. The gateway must allow the embedded `/accounts.mjs`, `/settings.mjs` and `/monitoring.mjs` modules.
+Deploy the updated image and [private gateway configuration](studio.conf) together. The gateway serves the embedded `/studio.mjs` and `/studio.css` bundle with gzip support.
 
 Open **Users** or **Sessions** and search for the exact email address or user UUID. Email searches ignore case and surrounding spaces. Studio submits addresses in a POST body and keeps the selection out of the page URL. Select the email or **View** in Users, or the user ID in Sessions. Check the project host, email and immutable user ID before continuing. Verification time, confirmed MFA status and active sessions belong to this user only. **Back to list** returns to the previous list page.
 

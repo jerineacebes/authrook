@@ -32,6 +32,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm audit --audit-level=high
+          npm run studio:build
           npm test
           npm run packaging
           node tests/deployment.mjs

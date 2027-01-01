@@ -3,25 +3,34 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {setImmediate as tick} from 'node:timers/promises';
 import {JSDOM} from 'jsdom';
-import {mount} from '../src/admin/dashboard/studio.mjs';
+// React detects DOM input support when the renderer is imported.
+const fixture = new JSDOM();
+globalThis.window=fixture.window;
+globalThis.document=fixture.window.document;
+const {mount}=await import('../src/admin/dashboard/studio.tsx');
+fixture.window.close();
+delete globalThis.document;
+delete globalThis.window;
 
 const html=readFileSync(new URL('../src/admin/dashboard/index.html',import.meta.url),'utf8');
-const response=(data,status=200)=>Response.json({data},{status,headers:{'Retry-After':'15'}});
-const owner={role:'owner',project:'https://private.example.test',expiresIn:599};
+const response=(data,status=200,session=owner)=>Response.json({data,session},{status,headers:{'Retry-After':'15'}});
+const owner={recent:true,role:'owner',project:'https://private.example.test',expiresIn:599};
 const fixtures={
-  me:owner,
   overview:{users:235,sessions:23,mfa:200,hours:Array.from({length:24},(_,i)=>({
     at:new Date(Date.UTC(2026,0,1,i)).toISOString(),success:i,denied:0
   }))},
-  audit:{items:[{action:'admin_login',actor:'studio',outcome:'success'}]},
+  audit:{items:[{id:'1',action:'admin_login',actor:'studio',outcome:'success'}]},
   health:{alerts:['backup_unknown'],status:'degraded',mail:{queued:0,leased:1,retry:2,accepted:4,failed:0}},
   users:{items:[{email:'<b>private</b>@example.test',verifiedAt:'2025-03-12',mfa:true}],next:'second'},
   sessions:{items:[]}, policy:{registration_open:false,password_min_chars:18,login_limit:5,session_seconds:300,revision:2},
   'users?after=second':{items:[{email:'second@example.test'}]}
 };
+fixtures.dashboard={overview:fixtures.overview,health:fixtures.health,audit:fixtures.audit};
 function setup(t,route='',override=()=>{}) {
   const {window:w}=new JSDOM(html,{url:'https://studio.test/#'+route});
-  t.after(()=>w.close());
+  globalThis.window=w;
+  globalThis.document=w.document;
+  t.after(()=>{w.close(); delete globalThis.window; delete globalThis.document;});
   const doc=w.document, calls=[], messages=[];
   let hidden=false, channel;
   Object.defineProperty(doc,'hidden',{get:()=>hidden});
@@ -61,13 +70,13 @@ function setup(t,route='',override=()=>{}) {
 test('private sign-in, loading, dashboard controls, session isolation and logout',async t=>{
   let signed=false, submitted;
   const ui=setup(t,'',(path,options)=>{
-    if(path==='me'&&!signed) return response(null,401);
+    if(path==='dashboard'&&!signed) return response(null,401);
     if(path==='login'){submitted=JSON.parse(options.body);signed=true;return response({role:'owner'});}
     if(path==='logout'){signed=false;return response(true);}
   });
   assert.match(ui.text(),/Checking session/);
   await ui.start;
-  assert.deepEqual(ui.calls,['me']);
+  assert.deepEqual(ui.calls,['dashboard']);
   for(const tone of ['light','dark']) {
     const logo=ui.$('.brand .'+tone+'-logo');
     assert.equal(logo.alt,'AuthRook');
@@ -78,6 +87,7 @@ test('private sign-in, loading, dashboard controls, session isolation and logout
   assert.equal(ui.$('#password').type,'text');
   await ui.submit();
   assert.deepEqual(submitted,{password:'test passphrase',code:'012345'});
+  assert.deepEqual(ui.calls,['dashboard','login','dashboard']);
   assert.match(ui.text(),/Project overview/);
   assert.equal(ui.$('.metric strong').textContent,'235');
   assert.equal(ui.w.document.querySelectorAll('.bar').length,24);
@@ -98,6 +108,8 @@ test('private sign-in, loading, dashboard controls, session isolation and logout
 test('navigation renders read-only API data safely and resets cursors',async t=>{
   const ui=setup(t,'users');
   await ui.start;
+  assert.deepEqual(ui.calls,['users']);
+  const sidebar=ui.$('#sidebar');
   assert.equal(ui.$('td').textContent,'<b>private</b>@example.test');
   assert.equal(ui.$('td b'),null);
   await ui.click('[data-action=next]');
@@ -110,6 +122,7 @@ test('navigation renders read-only API data safely and resets cursors',async t=>
     await ui.go(route);
     assert.match(ui.text(),match);
     assert.ok(ui.$('nav [aria-current=page]'));
+    assert.equal(ui.$('#sidebar'),sidebar);
   }
 });
 
@@ -156,14 +169,14 @@ test('network failure clears data, retries and distinguishes unconfirmed logout'
 
 test('hidden tabs discard records and revalidate on return, without idle polling',async t=>{
   let revoked=false;
-  const ui=setup(t,'users',path=>path==='me'&&revoked?response(null,401):undefined);
+  const ui=setup(t,'users',path=>path==='users'&&revoked?response(null,401):undefined);
   await ui.start;
   ui.visibility(true);
   assert.doesNotMatch(ui.text(),/private/);
   revoked=true;
   ui.visibility(false);
   await tick();
-  assert.deepEqual(ui.calls,['me','users','me']);
+  assert.deepEqual(ui.calls,['users','users']);
   assert.match(ui.text(),/session ended/);
 });
 
@@ -182,7 +195,7 @@ test('cross-tab sign-out clears records, including during history restoration',a
 test('expired sessions clear at the server deadline and on API denial',async t=>{
   for(const denied of [true,false]) {
     const ui=setup(t,'users',path=>{
-      if(!denied && path==='me') return response({...owner,expiresIn:0.05});
+      if(!denied && path==='users') return response(fixtures.users,200,{...owner,expiresIn:0.05});
       if(denied && path==='users') return response(null,401);
     });
     await ui.start;
@@ -194,7 +207,7 @@ test('expired sessions clear at the server deadline and on API denial',async t=>
 
 test('invalid sign-in and throttling discard both proofs and honor Retry-After',async t=>{
   let status=401;
-  const ui=setup(t,'',path=>response(null,path==='me'?401:status));
+  const ui=setup(t,'',path=>response(null,path==='dashboard'?401:status));
   await ui.start;
   await ui.submit();
   assert.match(ui.text(),/fresh authenticator/);
@@ -205,10 +218,10 @@ test('invalid sign-in and throttling discard both proofs and honor Retry-After',
   assert.ok(ui.$('button[type=submit]').disabled);
 });
 
-test('a malformed owner response fails closed before any project requests',async t=>{
-  const ui=setup(t,'users',()=>response({...owner,role:'user'}));
+test('a malformed owner response fails closed before rendering project data',async t=>{
+  const ui=setup(t,'users',()=>response(fixtures.users,200,{...owner,role:'user'}));
   await ui.start;
-  assert.deepEqual(ui.calls,['me']);
+  assert.deepEqual(ui.calls,['users']);
   assert.match(ui.text(),/Studio is unavailable/);
   assert.ok(!ui.$('nav') && !ui.$('table'));
 });
@@ -216,8 +229,8 @@ test('a malformed owner response fails closed before any project requests',async
 test('hourly chart, menu keyboard control and empty activity use real data',async t=>{
   let empty=false;
   const ui=setup(t,'overview',path=>{
-    if(path==='overview' && empty) return response({...fixtures.overview,
-      hours:fixtures.overview.hours.map(hour=>({...hour,success:0}))});
+    if(path==='dashboard' && empty) return response({...fixtures.dashboard,overview:{...fixtures.overview,
+      hours:fixtures.overview.hours.map(hour=>({...hour,success:0}))}});
   });
   await ui.start;
   assert.equal(ui.$('.legend strong').textContent,'276');
@@ -232,10 +245,10 @@ test('hourly chart, menu keyboard control and empty activity use real data',asyn
   assert.match(ui.text(),/No sign-in attempts/);
 });
 
-test('failed secondary overview reads discard all project information',async t=>{
+test('failed dashboard reads discard all project information',async t=>{
   let offline=false;
   const ui=setup(t,'overview',path=>{
-    if(offline && path==='health') return response({message:'sensitive server error'},503);
+    if(offline && path==='dashboard') return response({message:'sensitive server error'},503);
   });
   await ui.start;
   assert.match(ui.text(),/private.example.test/);
@@ -251,7 +264,7 @@ const otherId='7ff3c441-af29-4522-a261-f068002ce086';
 const sessionId='531880d4-560a-46f2-af43-3957944659ea';
 const email='owner@example.test';
 const profilePath='users/'+userId;
-const scoped='sessions?userId='+userId;
+const scoped='profiles/'+userId;
 const user={id:userId,email,revision:7,mfa:true,verifiedAt:'2025-01-01',createdAt:'2025-01-01',disabledAt:null};
 const session={id:sessionId,userId,createdAt:'2025-02-01',expiresAt:'2025-02-02',mfa:true};
 const receipt={changed:true,eventId:'9007199254740999'};
@@ -263,10 +276,9 @@ function management(t,route='users',override=()=>{}) {
     if(body) writes.push({path,body});
     const custom=override(path,body);
     if(custom!==undefined) return custom;
-    if(path==='me') return response({...owner,recent:true});
     if(path==='users') return response({items:[user]});
-    if(path===profilePath || path==='users/search') return response(user);
-    if(path===scoped || path==='sessions') return response({items:[session]});
+    if(path===scoped || path==='profiles/search') return response({user,sessions:{items:[session]}});
+    if(path==='sessions') return response({items:[session]});
     if(path.startsWith(profilePath+'/')) return response(receipt);
   });
   return {...ui,writes,
@@ -293,7 +305,7 @@ function management(t,route='users',override=()=>{}) {
 
 test('exact search keeps addresses private, handles misses and loads the right sessions',async t=>{
   const ui=management(t,'users',(path,body)=>{
-    if(path==='users/search' && body.email==='missing@example.test') return response(null,404);
+    if(path==='profiles/search' && body.email==='missing@example.test') return response(null,404);
   });
   await ui.start;
   await ui.search('invalid');
@@ -302,15 +314,15 @@ test('exact search keeps addresses private, handles misses and loads the right s
   await ui.search('missing@example.test');
   assert.match(ui.text(),/No account matches/);
   await ui.search(' OWNER@example.test ');
-  assert.deepEqual(ui.writes.at(-1),{path:'users/search',body:{email:'OWNER@example.test'}});
+  assert.deepEqual(ui.writes.at(-1),{path:'profiles/search',body:{email:'OWNER@example.test'}});
   assert.ok(!ui.calls.join('').includes('@'));
   assert.ok(!ui.w.location.href.includes('owner'));
-  assert.equal(ui.calls.at(-1),scoped);
+  assert.equal(ui.calls.at(-1),'profiles/search');
   assert.match(ui.text(),/Email verification/);
   assert.match(ui.text(),/Enrolled/);
   assert.match(ui.text(),new RegExp(sessionId));
   await ui.search(userId);
-  assert.deepEqual(ui.calls.slice(-2),[profilePath,scoped]);
+  assert.equal(ui.calls.at(-1),scoped);
   await ui.click('[data-action=back]');
   assert.equal(ui.$('td').textContent,email);
 });
@@ -318,7 +330,7 @@ test('exact search keeps addresses private, handles misses and loads the right s
 test('account actions use the displayed revision, refresh and show exact audit IDs',async t=>{
   let record={...user};
   const ui=management(t,'users',(path)=>{
-    if(path===profilePath) return response(record);
+    if(path===scoped) return response({user:record,sessions:{items:[session]}});
     if(path===profilePath+'/disable') record={...record,revision:8,disabledAt:'2026-01-01'};
     if(path===profilePath+'/reactivate') record={...record,revision:9,disabledAt:null};
   });
@@ -369,7 +381,7 @@ test('revoke one session from either list binds both identifiers to the reviewed
     let revoked=false;
     const ui=management(t,route,path=>{
       if(path===profilePath+'/revoke-session') revoked=true;
-      if(revoked && path===scoped) return response({items:[]});
+      if(revoked && path===scoped) return response({user,sessions:{items:[]}});
     });
     await ui.start;
     if(route==='users') await ui.click('[data-user]');
@@ -385,18 +397,18 @@ test('scoped pagination is independent of the user list and refuses mismatched u
   const ui=management(t,'users',path=>{
     if(path==='users') return response({items:[user],next:otherId});
     if(path==='users?after='+otherId) return response({items:[user]});
-    if(path===scoped) return response({items:[session],next:sessionId});
-    if(path===scoped+'&after='+sessionId) return response({items:[{...session,id:otherId}]});
+    if(path===scoped) return response({user,sessions:{items:[session],next:sessionId}});
+    if(path===scoped+'?after='+sessionId) return response({user,sessions:{items:[{...session,id:otherId}]}});
   });
   await ui.start;
   await ui.click('[data-action=next]');
   await ui.click('[data-user]');
   await ui.click('[data-action=next]');
-  assert.equal(ui.calls.at(-1),scoped+'&after='+sessionId);
+  assert.equal(ui.calls.at(-1),scoped+'?after='+sessionId);
   assert.ok(ui.text().includes(otherId));
   await ui.click('[data-action=back]');
   assert.equal(ui.calls.at(-1),'users?after='+otherId);
-  const wrong=management(t,'users',path=>path===scoped?response({items:[{...session,userId:otherId}]}):undefined);
+  const wrong=management(t,'users',path=>path===scoped?response({user,sessions:{items:[{...session,userId:otherId}]}}):undefined);
   await wrong.start;
   await wrong.click('[data-user]');
   assert.match(wrong.text(),/unavailable/);
@@ -407,7 +419,7 @@ test('recent proof is required up front and on a server challenge, with no autom
   for(const challenge of [true,false]) {
     let recent=challenge, verified=false;
     const ui=management(t,'users',path=>{
-      if(path==='me') return response({...owner,recent});
+      if(path===scoped) return response({user,sessions:{items:[session]}},200,{...owner,recent});
       if(path===profilePath+'/delete' && !verified) {
         return Response.json({code:'recent_auth_required'},{status:403});
       }
@@ -429,7 +441,7 @@ test('recent proof is required up front and on a server challenge, with no autom
     assert.deepEqual(ui.writes.at(-1),{path:'reauthenticate',body:{password:'synthetic proof',code:'012345'}});
     assert.ok(!ui.$('#confirm'));
     assert.match(ui.text(),/Identity verified/);
-    assert.deepEqual(ui.calls.slice(-3),['me',profilePath,scoped]);
+    assert.deepEqual(ui.calls.slice(-2),['reauthenticate',scoped]);
     await ui.click('[data-change=delete]');
     assert.equal(ui.$('#confirmation').value,'');
     assert.equal(ui.$('#confirm .commit').disabled,true);
@@ -441,8 +453,8 @@ test('stale revisions reload by original ID without replay, even after an addres
     let stale=false;
     const ui=management(t,'users',path=>{
       if(path===profilePath+'/disable') {stale=true;return response(null,409);}
-      if(stale && path===profilePath) return removed?response(null,404):
-        response({...user,revision:8,disabledAt:'2026-03-15'});
+      if(stale && path===scoped) return removed?response(null,404):
+        response({user:{...user,revision:8,disabledAt:'2026-03-15'},sessions:{items:[]}});
       if(stale && path==='users') return response({items:[{...user,id:otherId}]});
     });
     await ui.start;
@@ -450,7 +462,7 @@ test('stale revisions reload by original ID without replay, even after an addres
     await ui.click('[data-change=disable]');
     await ui.confirm();
     assert.match(ui.text(),/account changed/);
-    assert.deepEqual(ui.writes.map(w=>w.path),['users/search',profilePath+'/disable']);
+    assert.deepEqual(ui.writes.map(w=>w.path),['profiles/search',profilePath+'/disable']);
     if(removed) {
       assert.match(ui.text(),/no longer available/);
       assert.equal(ui.$('[data-change]'),null);
@@ -490,12 +502,12 @@ test('expired sessions, unknown write outcomes and no-op resets never report a n
 test('late account responses and superseded search cannot restore controls on another page',async t=>{
   let release;
   const ui=management(t,'sessions',path=>{
-    if(path==='users/search') return new Promise(resolve=>{release=resolve;});
+    if(path==='profiles/search') return new Promise(resolve=>{release=resolve;});
   });
   await ui.start;
   await ui.search(email);
   await ui.go('policy');
-  release(response(user));
+  release(response({user,sessions:{items:[]}}));
   await tick();
   assert.match(ui.text(),/Authentication policy/);
   assert.ok(!ui.$('[data-change]') && !ui.text().includes(email));
@@ -524,7 +536,7 @@ test('an in-flight account change can only submit once, and revocation clears la
 
 test('reauthentication failure discards private state and does not continue the action',async t=>{
   const ui=management(t,'users',path=>{
-    if(path==='me') return response({...owner,recent:false});
+    if(path===scoped) return response({user,sessions:{items:[]}},200,{...owner,recent:false});
     if(path==='reauthenticate') return response(null,401);
   });
   await ui.start;
@@ -658,9 +670,8 @@ test('test sends use only saved template identifiers and distinguish queue from 
 test('settings require MFA before editing and never auto-submit after a challenge',async t=>{
   let recent=false;
   const ui=management(t,'email',(path,body)=>{
-    if(path==='me') return response({...owner,recent});
     if(path==='reauthenticate') {recent=true;return response(owner);}
-    if(path==='email' && !body) return response(mailConfig);
+    if(path==='email' && !body) return response(mailConfig,200,{...owner,recent});
     if(path==='email/test') return Response.json({code:'recent_auth_required'},{status:403});
   });
   await ui.start;
@@ -741,7 +752,7 @@ test('invalid audit queries stay local and empty results can be cleared',async t
     assert.equal(ui.w.document.activeElement,field);
     field.value='';
   }
-  assert.deepEqual(ui.calls,['me','audit']);
+  assert.deepEqual(ui.calls,['audit']);
   form.elements.actor.value='operator';
   form.requestSubmit();
   await tick();

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {request} from 'node:https';
+import {gunzipSync} from 'node:zlib';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {totp} from './totp.mjs';
 
@@ -12,13 +13,17 @@ const prefix='__Host-authrook-admin=';
 const file='/tmp/owner.json';
 const state=()=>JSON.parse(readFileSync(file));
 const save=data=>writeFileSync(file,JSON.stringify(data),{mode:0o600});
-function call(path,body,cookie='',origin=studio,host=studio) {
+function call(path,body,cookie='',origin=studio,host=studio,gzip=false) {
   return new Promise((resolve,reject)=>{
     const req=request(host+path,{ca,method:body?'POST':'GET',
-      headers:{origin,cookie,'content-type':'application/json'}},res=>{
-      let text='';
-      res.on('data',chunk=>text+=chunk);
-      res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,text}));
+      headers:{origin,cookie,'content-type':'application/json',...(gzip?{'accept-encoding':'gzip'}:{})}},res=>{
+      const chunks=[];
+      res.on('data',chunk=>chunks.push(chunk));
+      res.on('end',()=>{
+        const bytes=Buffer.concat(chunks);
+        const text=(res.headers['content-encoding']==='gzip'?gunzipSync(bytes):bytes).toString();
+        resolve({status:res.statusCode,headers:res.headers,text});
+      });
     });
     req.on('error',reject);
     req.setTimeout(10000,()=>req.destroy(Error('timeout')));
@@ -56,10 +61,16 @@ if(mode==='expired'){
   assert.equal(page.headers['cache-control'],'no-store');
   assert.ok(page.text.includes('/studio.mjs') && !page.text.includes('proxy:8443'));
   for(const [path,mime] of [['studio.css','text/css'],['studio.mjs','text/javascript'],
-      ['monitoring.mjs','text/javascript'],['settings.mjs','text/javascript'],['accounts.mjs','text/javascript'],['views.mjs','text/javascript'],['geist.woff2','font/woff2'],...['favicon','authrook-black','authrook-white','authrook-r-black','authrook-r-white'].map(name=>[name+'.svg','image/svg+xml'])]) {
+      ['geist.woff2','font/woff2'],...['favicon','authrook-black','authrook-white','authrook-r-black','authrook-r-white'].map(name=>[name+'.svg','image/svg+xml'])]) {
     const asset=await call('/'+path);
     assert.equal(asset.status,200,path);
     assert.equal(asset.headers['content-type'],mime);
+    if(path==='studio.mjs'||path==='studio.css') {
+      const compressed=await call('/'+path,undefined,'',studio,studio,true);
+      assert.equal(compressed.headers['content-encoding'],'gzip');
+      assert.equal(compressed.text,asset.text);
+      assert.equal(compressed.headers['cache-control'],'no-store');
+    }
     assert.equal((await call('/'+path,undefined,'',app,app)).status,404);
   }
   assert.equal((await call('/unlisted.js')).status,404);

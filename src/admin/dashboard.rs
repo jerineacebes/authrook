@@ -13,32 +13,12 @@ pub(super) fn routes() -> Router<Arc<Admin>> {
         (
             "/studio.css",
             "text/css",
-            include_bytes!("dashboard/studio.css"),
+            include_bytes!("../../.studio-build/studio.css"),
         ),
         (
             "/studio.mjs",
             "text/javascript",
-            include_bytes!("dashboard/studio.mjs"),
-        ),
-        (
-            "/accounts.mjs",
-            "text/javascript",
-            include_bytes!("dashboard/accounts.mjs"),
-        ),
-        (
-            "/settings.mjs",
-            "text/javascript",
-            include_bytes!("dashboard/settings.mjs"),
-        ),
-        (
-            "/monitoring.mjs",
-            "text/javascript",
-            include_bytes!("dashboard/monitoring.mjs"),
-        ),
-        (
-            "/views.mjs",
-            "text/javascript",
-            include_bytes!("dashboard/views.mjs"),
+            include_bytes!("../../.studio-build/studio.mjs"),
         ),
         (
             "/favicon.svg",

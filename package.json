@@ -9,13 +9,22 @@
     "studio:bootstrap": "node packages/cli/bin.js studio bootstrap",
     "samples": "node packages/cli/bin.js samples",
     "stop": "node packages/cli/bin.js stop",
-    "test": "node --test tests/packages.test.mjs tests/studio.test.mjs tests/qualification.test.mjs tests/local.test.mjs tests/identity.test.mjs tests/terminal.test.mjs",
+    "studio:build": "tsc -p src/admin/dashboard && vite build --config vite.config.mjs",
+    "test": "tsx --tsconfig src/admin/dashboard/tsconfig.json --test tests/packages.test.mjs tests/studio.test.mjs tests/qualification.test.mjs tests/local.test.mjs tests/identity.test.mjs tests/terminal.test.mjs",
     "packaging": "node scripts/pack.mjs",
     "qualify": "node tests/qualification/run.mjs",
     "security": "node scripts/security.mjs",
     "evidence": "node scripts/evidence.mjs"
   },
   "devDependencies": {
-    "jsdom": "^29.1.1"
+    "@tanstack/react-query": "^5.109.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "jsdom": "^29.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "^4.23.18",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.6"
   }
 }
