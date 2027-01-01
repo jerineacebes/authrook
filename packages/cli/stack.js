@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { request } from 'node:https';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { installPages } from './local.js';
+import { interactive, stage } from './terminal.js';
 import { asset, path, read, root, write } from './project.js';
 
 function docker(args,{input,show=false,optional=false,project}={}) {
@@ -21,6 +22,10 @@ function docker(args,{input,show=false,optional=false,project}={}) {
   if(r.status!==0) {
     if(optional) return null;
     // Compose diagnostics and SQL may contain credentials.
+    if(/cannot connect|failed to connect|is the docker daemon running/i.test(r.stderr))
+      throw Error('Cannot reach Docker. Start the engine, then run authrook doctor.');
+    if(/port is already allocated|ports are not available|address already in use/i.test(r.stderr))
+      throw Error('A project port is busy. Free the port before retrying authrook start.');
     if(/address pools|pool overlaps|subnet/i.test(r.stderr)) throw Error('Docker needs a free private subnet. Use --subnet on init or configure the project network.');
     throw Error('Docker failed during '+(args[0]==='compose'?args.slice(args.lastIndexOf('-f')+2)[0]:args[0])+
       '. Check Docker, pinned images, ports and project settings.');
@@ -86,25 +91,31 @@ export function stack(c,envFile='.env',template='compose.yaml',overlay='studio.y
     if(operator('revoke')!=='revoked') throw Error('Studio revocation was not confirmed.');
     sql('alter role authrook_admin nologin;');
   }
-  async function startStudio() {
+  async function startStudio(showAddresses) {
     sql("\\set password '"+c.STUDIO_DB_PASSWORD+"'\n"+asset('studio.sql'));
     run(['up','-d','--wait','--no-deps','admin-api','studio']);
     await waitFor('Studio',()=>probeStudio(c.STUDIO_PORT));
     const url='https://studio.localhost:'+c.STUDIO_PORT;
-    console.log('Studio ready at '+url);
+    if(showAddresses) console.log('Studio ready at '+url);
     if(c.STUDIO_TLS==='self-signed') console.log('Self-signed TLS. Trust .authrook/tls/cert.pem for this project before opening Studio.');
     if(sql('select phc is null from studio.owner')==='t') {
       console.log('Set up the owner at '+url+'/setup');
-      if(process.stdout.isTTY && sql('select not exists(select from studio.tickets where expires>now()) and not exists(select from studio.pending where expires>now())')==='t')
+      if(interactive && sql('select not exists(select from studio.tickets where expires>now()) and not exists(select from studio.pending where expires>now())')==='t')
         console.log('Private setup ticket (10 minutes) '+operator('bootstrap'));
       else console.log('Run authrook studio bootstrap in a private terminal for a new ticket.');
     }
   }
-  async function start({migrations=true}={}) {
+  async function start({migrations=true,showAddresses=true}={}) {
+    stage('Checking Compose settings and image compatibility');
     check();
     ensureImage(c.AUTHROOK_IMAGE);
+    stage('Starting PostgreSQL');
     db();
-    if(migrations) migrate();
+    if(migrations) {
+      stage('Applying database migrations');
+      migrate();
+    }
+    stage('Starting the Auth API, mail worker and Mailpit');
     run(['up','-d','--wait','--no-deps','mail','auth','worker']);
     await waitFor('Core',async()=>{
       const r=await fetch('http://127.0.0.1:'+c.AUTH_PORT+'/health/ready',
@@ -114,16 +125,16 @@ export function stack(c,envFile='.env',template='compose.yaml',overlay='studio.y
     });
     await waitFor('Mail worker',async()=>Boolean(run(['ps','--status','running','-q','worker'])) &&
       sql("select observed>now()-interval '90 seconds' from auth.observations where source='worker'")==='t');
-    console.log('Core ready on port '+c.AUTH_PORT+'. Mailpit on port '+c.MAIL_PORT+'.');
+    if(showAddresses) console.log('Core ready on port '+c.AUTH_PORT+'. Mailpit on port '+c.MAIL_PORT+'.');
     if(c.DEMO_PORT) {
       run(['up','-d','--wait','--no-deps','demo']);
       await waitFor('Demo',async()=>{
         const r=await fetch(c.PUBLIC_ORIGIN+'/api/auth/policy',{redirect:'error',signal:AbortSignal.timeout(1500)});
         return r.ok && typeof (await r.json()).data?.registrationOpen==='boolean';
       });
-      console.log('Demo ready at '+c.PUBLIC_ORIGIN+' · Mailpit at http://127.0.0.1:'+c.MAIL_PORT);
+      if(showAddresses) console.log('Demo ready at '+c.PUBLIC_ORIGIN+' - Mailpit at http://127.0.0.1:'+c.MAIL_PORT);
     }
-    if(enabled) await startStudio();
+    if(enabled) await startStudio(showAddresses);
   }
   return {run,check,stop,db,storage,schema,deployedImage,migrate,start,disable,operator,removeStudio};
 }
@@ -145,6 +156,7 @@ export function installStudio() {
 }
 
 async function waitFor(service,probe) {
+  stage('Checking '+service+' readiness');
   for(let i=0;i<40;i++) {
     if(await probe().catch(()=>false)) return;
     await sleep(300);

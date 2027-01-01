@@ -18,13 +18,23 @@ You build the sign-in screens. AuthRook handles email verification, MFA and sess
   <a href="#quick-start">Quick start</a> Â· <a href="#architecture">Architecture</a> Â· <a href="#documentation">Documentation</a> Â· <a href="ROADMAP.md">Roadmap</a> Â· <a href="SECURITY.md">Security</a>
 </p>
 
-> **Alpha Â· Evaluation only.** Use synthetic accounts and a disposable database. AuthRook has not been independently audited. [v0.2.0-alpha.1](https://github.com/jerineacebes/authrook/releases/tag/v0.2.0-alpha.1) requires a fresh installation.
+> **Alpha Â· Evaluation only.** Use synthetic accounts and a disposable database. AuthRook has not been independently audited. [v0.2.0-alpha.2](https://github.com/jerineacebes/authrook/releases/tag/v0.2.0-alpha.2) requires a fresh installation.
 
 ![AuthRook Studio overview with hourly sign-ins, recent activity and service health](docs/assets/studio-overview.png)
 
 *Studio with synthetic data.* [Browse users](docs/assets/studio-users.png) Â· [Manage an account and its sessions](docs/assets/studio-account.png)
 
 ## Quick start
+
+With Node.js 22.13+ on 22.x or Node.js 24+ and Docker running, open a fresh directory and run the guided setup.
+
+~~~sh
+npx authrook@0.2.0-alpha.2 init
+~~~
+
+Choose **Quick start** to try the demo and Studio. Choose **Connect an existing app** to use your own frontend. Run `npx authrook@0.2.0-alpha.2 doctor` to check your environment.
+
+### Run from source
 
 Use a clean checkout, Node.js 22.13+ on the 22.x line or Node.js 24+, and Docker Compose v2 with Linux amd64 containers.
 

@@ -1,7 +1,7 @@
 {
   "name": "authrook",
   "description": "Manage a per-project AuthRook development server with Docker Compose",
-  "version": "0.2.0-alpha.1",
+  "version": "0.2.0-alpha.2",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "repository": {
@@ -20,6 +20,8 @@
   },
   "files": [
     "bin.js",
+    "terminal.js",
+    "wizard.js",
     "local.js",
     "samples.js",
     "totp.js",
@@ -42,5 +44,8 @@
     "studio.conf",
     "compose.yaml",
     "LICENSE-*"
-  ]
+  ],
+  "dependencies": {
+    "@clack/prompts": "^1.9.1"
+  }
 }

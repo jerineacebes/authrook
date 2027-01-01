@@ -2,6 +2,22 @@
 
 Use one project per trusted local development directory. Run with Node.js 22.13+ on the 22.x line or Node.js 24+, Docker and Compose v2 with `--wait`. Use synthetic accounts. For staging with external PostgreSQL and SMTP use the matching [production bundle](https://github.com/jerineacebes/authrook/releases).
 
+## Guided setup
+
+After installing the matching CLI in your application, run `npx authrook init` or `pnpm exec authrook init` in a private terminal. Use the arrow keys to choose an option and Enter to accept it. Ctrl+C before confirmation leaves the directory unchanged.
+
+- **Quick start** sets up a demo and offers Studio on first launch. Disposable sample users are optional.
+- **Connect an existing app** suggests a local URL from your framework. Confirm the actual frontend address and choose whether to use Studio.
+- **Custom setup** lets you choose ports, email paths for your own app, a trusted image and a private Docker subnet.
+
+Review the addresses and image before creating anything. Setup checks local network interfaces and available Docker network information to suggest a private subnet. Use `--subnet` to override it, especially if you use a VPN. If Docker is offline, you can recheck or save the configuration. Use the printed start command to apply first-launch options such as Studio and samples. Once started, the project remembers Studio and the demo.
+
+Run `npx authrook` for the project menu or `npx authrook doctor` for diagnostics. Use `npx authrook init --help` for command options. To review an explicit image in the wizard, use `npx authrook init --interactive --image authrook:local` after building that image.
+
+### Scripts and CI
+
+`init -y` and `init --yes` create configuration without starting Docker. Add `--demo` to prepare a demo using port 3000. Existing configuration flags alone still skip questions. Bare `init` uses defaults when input or output is redirected, in CI or with `TERM=dumb`. Explicit `--custom` and `--interactive` require a terminal. Set `NO_COLOR=1` to turn off color. Redirected `status` preserves the Compose listing.
+
 ## One-command local setup
 
 Run `npm run dev` in the AuthRook source checkout to build and launch the complete example. From another directory with the matching CLI archive installed and a matching locally built image, choose one of the following commands.

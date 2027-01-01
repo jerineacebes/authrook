@@ -265,10 +265,11 @@ test('CLI refuses ambiguous page settings, credential loss and conflicting proje
   assert.throws(()=>validate({...initial,STUDIO_PORT:initial.AUTH_PORT}),/distinct ports/);
   const ring=JSON.stringify([{id:1,key:initial.AUTHROOK_KEY}]);
   assert.ok(validate(config(original.replace(initial.AUTHROOK_KEY,"'"+ring+"'"))));
-  const template=readFileSync(path('compose.yaml'),'utf8');
+  const template=readFileSync('packages/cli/compose.yaml','utf8');
+  const generated=readFileSync(path('compose.yaml'),'utf8');
   assert.throws(()=>prepareUpgrade(original.replace(/^AUTHROOK_MAIL_KEY=.*\n/m,''),
-    template,template),/Restore/);
-  assert.throws(()=>prepareUpgrade(original,template+'\n# customized',template),/Custom/);
+    generated,template),/Restore/);
+  assert.throws(()=>prepareUpgrade(original,generated+'\n# customized',template),/Custom/);
   assert.match(cli('studio','bootstrap').stderr,/Enable Studio/);
   assert.match(cli('rollback').stderr,/No previous/);
   writeFileSync(path('operation.lock'),'test');

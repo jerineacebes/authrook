@@ -1,7 +1,7 @@
 {
   "name": "@authrook/client",
   "description": "Browser client for AuthRook session authentication",
-  "version": "0.2.0-alpha.1",
+  "version": "0.2.0-alpha.2",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "repository": {

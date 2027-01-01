@@ -70,7 +70,7 @@ function pagePaths(c) {
     ...[c.AUTHROOK_VERIFY_ALTERNATES,c.AUTHROOK_RESET_ALTERNATES].flatMap(s=>s?s.split(','):[])];
 }
 
-export function validate(c) {
+export function validateOptions(c) {
   const ports=[c.AUTH_PORT,c.MAIL_PORT];
   if(c.STUDIO_PORT) ports.push(c.STUDIO_PORT);
   if(c.DEMO_PORT!==undefined) {
@@ -92,6 +92,10 @@ export function validate(c) {
   if(!/^[a-z0-9][a-z0-9._:/-]*(?::[\w.-]+|@sha256:[a-f0-9]{64})$/.test(c.AUTHROOK_IMAGE) ||
      c.AUTHROOK_IMAGE.endsWith(':latest')) throw Error('Use an explicit versioned image tag or digest.');
   if(c.STUDIO_ENABLED && !['yes','no'].includes(c.STUDIO_ENABLED)) throw Error('Invalid Studio setting.');
+}
+
+export function validate(c) {
+  validateOptions(c);
   const keys=c.AUTHROOK_MAIL_KEY?.split(',')??[];
   if(!keys.length) throw Error('Missing mail key.');
   if(c.AUTHROOK_KEY?.startsWith('[')) {
@@ -127,20 +131,30 @@ export async function checkPages(c) {
   console.log('Verified application email pages.');
 }
 
-export function initialize(flags) {
-  if(discover()) throw Error('Configuration already exists. No files overwritten.');
-  const subnet=flags.subnet;
+export function validateSubnet(subnet) {
   if(subnet!==undefined && (!/^10\.\d{1,3}\.\d{1,3}\.0\/24$/.test(subnet) ||
       subnet.split('.').slice(1,3).some(n=>String(+n)!==n || +n>255)))
     throw Error('Use a free private 10.x.y.0/24 subnet.');
+}
+
+export function projectOptions(flags) {
   const web=flags.port??'8080';
-  const settings=update('',{
-    COMPOSE_PROJECT_NAME:'authrook-'+randomBytes(8).toString('hex'),
-    DB_PASSWORD:secret(),AUTHROOK_KEY:secret(),AUTHROOK_MAIL_KEY:secret(),
+  return {
     AUTH_PORT:web,MAIL_PORT:flags['mail-port']??'8025',PUBLIC_ORIGIN:flags.origin??'http://localhost:'+web,
     AUTHROOK_VERIFY_PATH:flags['verify-path']??'/verify-email',
     AUTHROOK_RESET_PATH:flags['reset-path']??'/reset-password',
     AUTHROOK_IMAGE:flags.image??image,
+  };
+}
+
+export function initialize(flags,{quiet=false}={}) {
+  if(discover()) throw Error('Configuration already exists. No files overwritten.');
+  const subnet=flags.subnet;
+  validateSubnet(subnet);
+  const settings=update('',{
+    COMPOSE_PROJECT_NAME:'authrook-'+randomBytes(8).toString('hex'),
+    DB_PASSWORD:secret(),AUTHROOK_KEY:secret(),AUTHROOK_MAIL_KEY:secret(),
+    ...projectOptions(flags),
   }).trimStart();
   const candidate=config(settings);
   validate({...candidate,STUDIO_PORT:flags['studio-port'],DEMO_PORT:flags['demo-port']});
@@ -150,7 +164,7 @@ export function initialize(flags) {
   let yaml=asset('compose.yaml');
   if(subnet) yaml+='\nnetworks:\n  default:\n    ipam:\n      config:\n        - subnet: '+subnet+'\n';
   write('compose.yaml',yaml);
-  console.log('Created .authrook. Keep its .env private.'+(flags['demo-port'] || flags['studio-port']?'':' Run authrook start.'));
+  if(!quiet) console.log('Created .authrook. Keep its .env private.'+(flags['demo-port'] || flags['studio-port']?'':' Run authrook start.'));
 }
 
 export function configureStudio(settings,flags) {

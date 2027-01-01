@@ -1,6 +1,6 @@
 # AuthRook release process
 
-[v0.2.0-alpha.1](https://github.com/jerineacebes/authrook/releases/tag/v0.2.0-alpha.1) requires a fresh installation. Only this evaluation release used the short synthetic checks without the extended soak test or independent release review. Its [tagged workflow](https://github.com/jerineacebes/authrook/blob/v0.2.0-alpha.1/.github/workflows/release.yml) differs from main. The exception grants no production approval.
+The evaluation releases v0.2.0-alpha.1 and v0.2.0-alpha.2 require fresh installations. Each has a separate exception for short synthetic checks without the extended soak test or independent release review. Their tagged workflows differ from main. Neither exception grants production approval or applies to future releases. For alpha.2 the CLI uses both npm tags `next` and `latest` so first-time users can run `npx authrook init`.
 
 ## Standard release requirements
 
@@ -35,7 +35,7 @@ gh attestation verify "oci://$(cat IMAGE)" "${verify[@]}"
 docker pull "$(cat IMAGE)"
 tar -xzf "authrook-deployment-${TAG#v}.tgz"
 node scripts/check-image.mjs "$(cat IMAGE)" qualification.json
-if [[ "$TAG" != v0.2.0-alpha.1 ]]; then
+if [[ "$TAG" != v0.2.0-alpha.1 && "$TAG" != v0.2.0-alpha.2 ]]; then
   node scripts/check-image.mjs "$(cat IMAGE)" extended.json
 fi
 ~~~
