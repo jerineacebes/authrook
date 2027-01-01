@@ -5,6 +5,11 @@ import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {compare,parse} from './release.mjs';
 
+export function archivePath(name,version) {
+  // npm can interpret a bare dist/file.tgz as a GitHub owner/repository.
+  return './dist/'+name.replace('@','').replace('/','-')+'-'+version+'.tgz';
+}
+
 export function pending(metadata,version,integrity) {
   parse(version);
   const current=metadata['dist-tags'].latest;
@@ -29,7 +34,7 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const files=[];
   for(const dir of ['client','server','cli']) {
     const name=dir==='cli'?'authrook':'@authrook/'+dir;
-    const file='dist/'+name.replace('@','').replace('/','-')+'-'+version+'.tgz';
+    const file=archivePath(name,version);
     const pkg=JSON.parse(execFileSync('tar',['-xOzf',file,'package/package.json']));
     assert.equal(pkg.name,name);
     assert.equal(pkg.version,version);
