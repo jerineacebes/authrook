@@ -5,7 +5,13 @@ import {mkdtempSync,mkdirSync,copyFileSync,rmSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {isMajor,bump,compare,mergedPull,nextVersion,parse,stamp} from '../scripts/release.mjs';
-import {pending} from '../scripts/publish-npm.mjs';
+import {archivePath,pending} from '../scripts/publish-npm.mjs';
+
+test('npm receives explicit local tarball paths for every package',()=>{
+  assert.equal(archivePath('@authrook/client','0.2.0'),'./dist/authrook-client-0.2.0.tgz');
+  assert.equal(archivePath('@authrook/server','0.2.0'),'./dist/authrook-server-0.2.0.tgz');
+  assert.equal(archivePath('authrook','0.2.0'),'./dist/authrook-0.2.0.tgz');
+});
 
 test('only the exact merge into main is eligible',()=>{
   const repo='jerineacebes/authrook';
