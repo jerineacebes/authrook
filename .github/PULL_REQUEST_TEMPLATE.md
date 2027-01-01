@@ -1,3 +1,5 @@
+<!-- Use a Conventional Commit title. Merging release changes to main automatically publishes an alpha. See RELEASING.md for maintenance prefixes and stable approval. -->
+
 <!-- Report vulnerabilities privately at https://github.com/jerineacebes/authrook/security/advisories/new. -->
 ## Summary
 

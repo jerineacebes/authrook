@@ -1,0 +1,69 @@
+name: Prepare release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Promote the latest published alpha from main for stable review
+        type: boolean
+        required: true
+        default: false
+permissions: {}
+concurrency:
+  group: authrook-version-allocation
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'jerineacebes/authrook' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.confirm)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+      actions: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check stable prerequisites before reserving a version
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PEAK: ${{ vars.QUALIFY_RPS }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$PEAK" =~ ^[1-9][0-9]{0,2}$ ]] || (( PEAK > 500 )); then
+            echo "::error::Set QUALIFY_RPS (1-500) and provide an isolated authrook-qualification runner."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/environments/release-review" |
+            jq -e '(.can_admins_bypass == false) and any(.protection_rules[];
+              .type == "required_reviewers" and .prevent_self_review and (.reviewers | length > 0))'
+      - id: version
+        name: Resolve the merged PR and allocate a shared version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release.mjs prepare
+      - name: Stamp an immutable release commit off main
+        if: steps.version.outputs.create == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Cargo.toml Cargo.lock package-lock.json packages/{cli,client,server}/package.json README.md docs/install.md CHANGELOG.md
+          git commit --allow-empty -m "chore(release): $TAG"
+          git tag "$TAG"
+          git push origin "refs/tags/$TAG"
+      # A tag pushed using GITHUB_TOKEN does not trigger another push workflow.
+      - name: Verify and publish the exact tag
+        if: steps.version.outputs.tag != ''
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run release.yml --ref "$TAG"

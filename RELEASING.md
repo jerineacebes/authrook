@@ -1,28 +1,58 @@
-# AuthRook release process
+# AuthRook releases
 
-The evaluation releases v0.2.0-alpha.1 and v0.2.0-alpha.2 require fresh installations. Each has a separate exception for short synthetic checks without the extended soak test or independent release review. Their tagged workflows differ from main. Neither exception grants production approval or applies to future releases. For alpha.2 the CLI uses both npm tags `next` and `latest` so first-time users can run `npx authrook init`.
+## Automatic alpha releases
 
-## Standard release requirements
+Merge a reviewed pull request into `main`. [Prepare release](.github/workflows/prepare.yml) checks the GitHub association of the exact main SHA with a merged PR. Direct pushes only run verification. Fork PRs run with ordinary PR permissions before merge. Preparation runs on the trusted base branch.
 
-Document installation and upgrade requirements in the release notes. Before tagging, verify control of the GitHub repository, GHCR package and npm destinations, provision the `authrook-qualification` runner and review publishing permissions. A branch build does not publish anything.
+| PR title | Result |
+| --- | --- |
+| `docs:`, `test:`, `ci:`, `style:`, `chore:` | Verify only |
+| `fix:`, `perf:`, `build:`, `refactor:` or an unclassified title | Patch series |
+| `feat:` | Minor series |
+| Breaking title such as `feat(api)!:` | Major series |
 
-The release workflow runs on a pushed v-prefixed version tag. Push a tag only after reviewing the commit and verifying main. The Rust manifest, lockfile and three JavaScript packages share one version. Use x.y.z for stable versions and x.y.z-alpha.n for prereleases.
+While an alpha series is open, qualifying merges increment its numeric suffix. For example, `0.2.0-alpha.1` becomes `0.2.0-alpha.2`. After a stable release the next qualifying PR opens a new series according to the table. Use PR titles deliberately. Scope is optional.
 
-1. Update Cargo.toml, Cargo.lock, package manifests, package-lock.json and example URLs. Update the CLI and deployment templates if Compose changed. Keep the Docker image compatibility labels, migration level and CLI checks aligned. An incompatible rollback boundary requires a new compatibility level.
-2. Run npm ci, npm test and npm run packaging. Inspect dist, build the matching authrook:local image, run `node tests/cli.mjs` and run the service integration test with TEST_SDK=1. Keep local deployment secrets outside the packages.
-3. Configure the protections below, complete the [qualification review](deploy/production/QUALIFICATION.md) and push the reviewed main commit and matching new v-prefixed tag. Never reuse the published alpha version. Verification exports the tested Linux amd64 image and four archives. The extended job loads that export for the full workload. After approval the publisher pushes a candidate, checks the pulled digest and verifies provenance before promoting the image and publishing the archives. Stable releases update latest after download verification.
-4. The repository owner must set the GHCR package to public once for anonymous pulls. Treat the visibility change as permanent. Check a fresh pull before announcing.
-5. The npm job only runs after the one-time bootstrap below. Prereleases go to next, stable versions to latest. To retry a failed job use Actions on the original tag. Do not move published tags.
+The preparer stamps Cargo, npm workspaces, lockfiles, examples and changelog on a new commit whose parent is the main SHA. Only a new version tag is pushed. This keeps bot commits out of main. Use release tags for shipped versions. Main's manifests are development inputs. Preparation explicitly dispatches [Publish](.github/workflows/release.yml) against the new tag. The tag reserves a version before verification. Only a completed release indicates publication.
 
-## Required repository settings
+Publish reruns Verify on the tagged source, including Studio, Rust, PostgreSQL, CLI, SMTP, production rehearsal, security scanning and short synthetic qualification. It exports the exact tested packages and image. Distribution verifies checksums, image layers and attestations before promotion. The automatic path publishes:
 
-Protect main, v-prefixed tags and workflow changes. Require review for changes to CI, pin updates, release scripts and Dockerfiles. Restrict the `synthetic-qualification` environment and runner group to trusted protected refs and this workflow. Provision a fresh isolated Linux x64 runner labeled `authrook-qualification` with Docker Compose, npm, Git and tar. Never run pull requests on it. Destroy its storage after each job. Set repository variable `QUALIFY_RPS` to the approved peak. Monthly and manual main runs require this variable. Release tags require the extended job and fail without a peak.
+- A GitHub prerelease with deployment and package archives, checksums, image digest, SBOM and short qualification evidence.
+- `ghcr.io/jerineacebes/authrook:<version>` and `:next`.
+- `authrook`, `@authrook/client` and `@authrook/server` through npm trusted publishing with provenance and the `next` tag.
 
-Configure `release-review` to require independent reviewers, prohibit self-approval and restrict it to protected release tags. These settings require repository administration. A workflow environment name alone cannot enforce review. Require the signed-off private decision record and the short and extended results before approving. Archive the reports promptly. The distribution expires after seven days. Inspect weekly dependency updates, including scanner and image pins in scripts, and repeat the rehearsal after any change.
+Use `npx authrook@next init` to evaluate a prerelease. Use only disposable data and synthetic accounts. Publishing does not deploy or migrate customer systems.
+
+## Stable promotion
+
+1. Confirm the latest alpha from the current main revision has completed publication. Review compatibility, migrations, rollback and the [qualification requirements](deploy/production/QUALIFICATION.md).
+2. From Actions, run **Prepare release** on `main`, selecting the confirmation checkbox. The equivalent command is `gh workflow run prepare.yml --ref main -f confirm=true`. This reserves the stable version by removing the alpha suffix.
+3. Check the new tag's Publish run. The stable source is rebuilt and verified. The isolated qualification runner tests the exact exported image under the full workload, including the 24-hour soak. Allow over 25 hours. Monthly extended checks remain separate.
+4. Review the reports, image, tag, deployment notes and independent security decision. Approve the pending `release-review` deployment only when ready. A rejection or failed gate blocks distribution. Approved stable releases include `extended.json`, publish a regular GitHub release and update npm and GHCR `latest`.
+
+## Repository settings
+
+- Protect main, workflow changes and version tags. Allow the automation to create new tags. Prevent updates and deletions. Keep GitHub Actions enabled and GHCR public for anonymous pulls.
+- Restrict `release-review` to version tags with required reviewers, administrator bypass disabled and self-review prohibited. The regular dispatch comes from the GitHub Actions bot. Add independent maintainers before production sign-off.
+- Configure `QUALIFY_RPS` as an approved integer from 1 to 500 and supply an isolated, disposable self-hosted Linux x64 runner labeled `authrook-qualification` with Docker Compose, Node, npm, Git and tar. Limit `synthetic-qualification` to main and release tags. Never expose this runner to PR jobs. Use a restricted runner group. Destroy its storage after each job.
+- Configure each npm package under Settings → Trusted publishing. Select GitHub Actions, owner `jerineacebes`, repository `authrook`, workflow `release.yml`, direct publish enabled and no npm environment restriction. The npm job depends on successful distribution. It runs on a hosted runner with OIDC and no stored npm token. The new workflow always attempts publication. The old `NPM_PUBLISH_ENABLED` switch is unused.
+
+Inspect trust from an authenticated terminal with npm 11.21 or newer. Complete npm's interactive two-factor challenge locally. For missing relationships only, run the second command with the matching package name. Repeat for `@authrook/client` and `@authrook/server`.
+
+~~~sh
+npm trust list authrook
+npm trust github authrook --repo jerineacebes/authrook --file release.yml --allow-publish
+~~~
+
+## Failures and retries
+
+Open the failing job first. If preparation pushed a tag but failed to dispatch, run Publish on that exact tag. Rerun failed jobs on the original Publish run while the seven-day distribution artifact is available. Never move or reuse tags. If a newer tag superseded the candidate, review the newer release. Correct source defects in a new PR.
+
+GitHub, GHCR and npm publish independently. A failed npm job can leave the other two public. Verify all three package versions and channels. Retries skip an existing npm version only when its integrity and channel match. Stop on an archive mismatch. Preserve the original reports and investigate before publishing again.
 
 ## Verify a release
 
-In a clean directory with authenticated GitHub CLI, Docker, Node and GNU checksum tools, set `TAG` and `COMMIT` from the independently reviewed release record. Use the full commit hash. For the published alpha, the tag points to `da2946c2cee28d168c2a58994bdb3ae0ca178d86`. Set `TAG=v0.2.0-alpha.1` and confirm that commit independently before setting `COMMIT`. Verify both attestations and all files before extraction.
+In a clean directory set `TAG` to the release tag and `COMMIT` to the full reviewed **tag commit** SHA. Use authenticated GitHub CLI, Docker, Node and GNU checksum tools.
 
 ~~~bash
 set -euo pipefail
@@ -35,23 +65,9 @@ gh attestation verify "oci://$(cat IMAGE)" "${verify[@]}"
 docker pull "$(cat IMAGE)"
 tar -xzf "authrook-deployment-${TAG#v}.tgz"
 node scripts/check-image.mjs "$(cat IMAGE)" qualification.json
-if [[ "$TAG" != v0.2.0-alpha.1 && "$TAG" != v0.2.0-alpha.2 ]]; then
+if [[ "$TAG" != *-alpha.* ]]; then
   node scripts/check-image.mjs "$(cat IMAGE)" extended.json
 fi
 ~~~
 
-Inspect each required report for the approved commit, image layers, schema and passing profiles. The release includes the registry reference in `IMAGE`, the CycloneDX dependency inventory and the short report alongside the archives. Standard releases also require the full report (`extended.json`). Stop on any mismatch. Local test archives have no release attestations.
-
-## npm bootstrap
-
-Use an npm account with publishing rights to authrook and the @authrook organization. Authenticate locally with npm login and use 2FA. Review package contents and SHA256SUMS against the intended release. From the directory containing those downloaded tarballs run these for the first alpha only.
-
-~~~sh
-npm publish ./authrook-0.2.0-alpha.1.tgz --access public --tag next
-npm publish ./authrook-client-0.2.0-alpha.1.tgz --access public --tag next
-npm publish ./authrook-server-0.2.0-alpha.1.tgz --access public --tag next
-~~~
-
-In each package's npm settings add a [trusted publisher](https://docs.npmjs.com/trusted-publishers/) for GitHub Actions, owner jerineacebes, repository authrook, workflow release.yml, no environment. Permit direct npm publish. Set the GitHub Actions repository variable NPM_PUBLISH_ENABLED to true once all three relationships exist. The publish job uses short-lived OIDC credentials and provenance. No npm token is stored in this project.
-
-Never approve publication of an unexpected package, version or repository. Protect release tags and workflow changes.
+Inspect reports for the approved commit, layers, schema and passing profiles before installation. Local development packages have no release attestations.

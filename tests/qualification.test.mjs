@@ -58,7 +58,7 @@ test('reported success cannot override missing recovery, delayed mail, errors or
 });
 
 test('third-party workflow steps and active Docker bases are immutable',()=>{
-  for(const file of ['ci','release','qualification']) {
+  for(const file of ['ci','prepare','release','qualification']) {
     const yaml=readFileSync('.github/workflows/'+file+'.yml','utf8');
     for(const [,ref] of yaml.matchAll(/uses:\s+(\S+)/g))
       if(!ref.startsWith('./')) assert.match(ref,/@[a-f0-9]{40}$/);

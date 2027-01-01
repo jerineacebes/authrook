@@ -1,7 +1,5 @@
 name: Publish
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
 permissions:
   contents: read
@@ -9,15 +7,46 @@ concurrency:
   group: publish-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  plan:
+    if: github.repository == 'jerineacebes/authrook' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.version.outputs.channel }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        run: node scripts/release.mjs channel
+      - name: Require the stable workload configuration
+        if: steps.version.outputs.channel == 'latest'
+        env:
+          PEAK: ${{ vars.QUALIFY_RPS }}
+        run: |
+          if [[ ! "$PEAK" =~ ^[1-9][0-9]{0,2}$ ]] || (( PEAK > 500 )); then
+            echo "::error::Configure QUALIFY_RPS (1-500) and provision the isolated qualification runner."
+            exit 1
+          fi
   verify:
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: plan
     uses: ./.github/workflows/ci.yml
   qualify:
-    needs: verify
+    needs: [plan, verify]
+    if: needs.plan.outputs.channel == 'latest'
     uses: ./.github/workflows/qualification.yml
   distribute:
-    needs: qualify
-    environment: release-review
+    needs: [plan, verify, qualify]
+    if: >-
+      !cancelled() && needs.verify.result == 'success' &&
+      ((needs.plan.outputs.channel == 'next' && needs.qualify.result == 'skipped') ||
+       (needs.plan.outputs.channel == 'latest' && needs.qualify.result == 'success'))
+    concurrency:
+      group: promote-${{ needs.plan.outputs.channel }}
+      cancel-in-progress: false
+    environment: ${{ needs.plan.outputs.channel == 'latest' && 'release-review' || 'alpha' }}
+    env:
+      CHANNEL: ${{ needs.plan.outputs.channel }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -29,6 +58,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
@@ -38,6 +68,7 @@ jobs:
           name: distribution
           path: dist
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        if: needs.plan.outputs.channel == 'latest'
         with:
           name: extended-evidence
           path: long-run
@@ -53,14 +84,19 @@ jobs:
             echo 'Verify the AuthRook publishing repository before releasing.'
             exit 1
           fi
+          node ../scripts/release.mjs guard
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           sha256sum -c TESTED_SHA256SUMS
           docker load -i image.tar.gz
           node ../scripts/check-image.mjs authrook:local qualification.json
-          cp ../long-run/dist/qualification.json extended.json
-          node ../scripts/check-image.mjs authrook:local extended.json
-          node -e "if(require('./extended.json').qualification.profile!=='full') process.exit(1)"
+          reports=(qualification.json)
+          if [[ "$CHANNEL" == latest ]]; then
+            cp ../long-run/dist/qualification.json extended.json
+            node ../scripts/check-image.mjs authrook:local extended.json
+            node -e "if(require('./extended.json').qualification.profile!=='full') process.exit(1)"
+            reports+=(extended.json)
+          fi
           candidate="$image:candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           docker tag authrook:local "$candidate"
           docker push "$candidate" | tee push.log
@@ -71,7 +107,7 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           docker pull "$image@$digest"
           node ../scripts/check-image.mjs "$image@$digest" qualification.json
-          sha256sum -- *.tgz IMAGE qualification.json extended.json components.cdx.json > SHA256SUMS
+          sha256sum -- *.tgz IMAGE "${reports[@]}" components.cdx.json > SHA256SUMS
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ steps.candidate.outputs.image }}
@@ -99,21 +135,31 @@ jobs:
             grep -F "digest: ${{ steps.candidate.outputs.digest }} " promotion.log
           }
           flags=()
-          if [[ "$version" == *-* ]]; then
+          reports=(qualification.json)
+          if [[ "$CHANNEL" == next ]]; then
             flags+=(--prerelease)
+          else
+            reports+=(extended.json)
           fi
+          awk '/^## \[/{if(found) exit; found=1} found' ../CHANGELOG.md > notes.md
+          echo "Docker image: $image:$version" >> notes.md
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             promote "$version"
             gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" \
-              --title "AuthRook $version" --notes "Docker: $image:$version. Matching CLI, SDK and deployment archives are attached. See README for installation." ./*.tgz SHA256SUMS IMAGE qualification.json extended.json components.cdx.json
+              --title "AuthRook $version" --notes-file notes.md ./*.tgz SHA256SUMS IMAGE "${reports[@]}" components.cdx.json
           fi
           gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/download"
           cmp SHA256SUMS "$RUNNER_TEMP/download/SHA256SUMS"
           (cd "$RUNNER_TEMP/download" && sha256sum -c SHA256SUMS)
-          if [[ "$version" != *-* ]]; then promote latest; fi
+          promote "$CHANNEL"
   npm:
-    if: vars.NPM_PUBLISH_ENABLED == 'true'
-    needs: distribute
+    needs: [plan, distribute]
+    concurrency:
+      group: npm-${{ needs.plan.outputs.channel }}
+      cancel-in-progress: false
+    if: "!cancelled() && needs.distribute.result == 'success'"
+    env:
+      CHANNEL: ${{ needs.plan.outputs.channel }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -122,6 +168,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
@@ -135,11 +182,5 @@ jobs:
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           (cd dist && sha256sum -c TESTED_SHA256SUMS)
-          channel=latest
-          if [[ "$version" == *-* ]]; then channel=next; fi
-          for folder in cli client server; do
-            name=$(node -p "require('./packages/$folder/package.json').name")
-            if npm view "$name@$version" version 2>/dev/null | grep -Fxq "$version"; then continue; fi
-            file="${name#@}"
-            npm publish "dist/${file//\//-}-$version.tgz" --ignore-scripts --access public --tag "$channel" --provenance
-          done
+          node scripts/release.mjs guard
+          node scripts/publish-npm.mjs "$version" "$CHANNEL"

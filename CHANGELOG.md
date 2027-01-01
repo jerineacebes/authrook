@@ -4,9 +4,10 @@
 
 ## [0.2.0-alpha.2](https://github.com/jerineacebes/authrook/releases/tag/v0.2.0-alpha.2)
 
-**Evaluation only.** Start in a fresh directory with disposable data and synthetic accounts. This release uses the short qualification profile. The extended soak test and independent release review were waived for this alpha.
+**Evaluation only.** Start in a fresh directory with disposable data and synthetic accounts. This release uses the short qualification profile. Stable releases require extended qualification and manual approval.
 
-- Run `npx authrook init` for guided setup with a demo, an existing app or custom settings. Use `-y` to skip prompts.
+- Migrated Studio to React, Vite, TypeScript and TanStack Query. Dashboard and profile reads use one request each and require schema 13.
+- Run `npx authrook@next init` for guided setup with a demo, an existing app or custom settings. Use `-y` to skip prompts.
 - Added framework detection, port suggestions, automatic private subnet selection, startup progress and a project menu.
 - Added `authrook doctor`, command-specific help and a terminal service dashboard.
 
