@@ -14,7 +14,7 @@ The local stack runs the API, worker, database and Mailpit. To open the links in
 
 Set both paths explicitly in production. Use distinct absolute paths up to 512 ASCII bytes with slash-separated segments containing letters, digits, dots, hyphens, underscores or tildes. Empty and dot-only navigation segments, encoded characters, query strings, fragments, full URLs and the reserved prefixes `/api/auth`, `/health` and `/metrics` are rejected. Request fields cannot override these destinations.
 
-A signup email opens `http://localhost:3000/verify-email#<token>` with these settings. The application calls [takeEmailToken](../packages/client/README.md) immediately, asks for a password and posts the proof to Core only after the user submits. Opening the page does not spend the link. Old form GET routes return JSON 405 and the retired form script returns JSON 404.
+A signup email opens `http://localhost:3000/verify-email#<token>` with these settings. The application calls [captureEmailLink](../packages/client/README.md) immediately, asks for a password and posts the proof to Core only after the user submits. Opening the page does not spend the link. Old form GET routes return JSON 405 and the retired form script returns JSON 404.
 
 ## Connect an application
 
@@ -33,8 +33,8 @@ async function signIn(email, password, code = '') {
 }
 ~~~
 
-1. Pass the one-use email token and chosen password to `verify`. Show the returned Base32 `enrollment.secret` privately for setup with SHA-1, six digits and a 30-second period. Keep `enrollment.grant` in memory. Confirm with the grant and the new authenticator code within ten minutes. Only confirmation creates a session and returns eight one-use recovery codes for offline storage.
-2. On later visits call `signIn` with email and password. For `mfa: true`, call again with those credentials and a fresh TOTP or recovery code. For `enrollmentRequired: true`, request a fresh password reset email to restart interrupted setup. No login response contains an authenticator seed.
+1. Use the [headless client guide](../packages/client/README.md) to capture email proofs and confirm enrollment. Required signup returns a setup key and a one-use grant. Other modes return null enrollment and the user signs in. Keep grants in memory. Only confirmation returns eight recovery codes.
+2. Submit email and password once. For an MFA challenge submit its token and code to login/confirm. A combined login can submit all three values together. For enrollmentRequired, request a dedicated link and verify with the existing password. Its fragment starts with `enroll.` on the configured primary verification page. Strip that prefix before submitting the token. Confirm setup before granting access.
 3. On `signedIn: true`, the service sets an opaque HttpOnly, SameSite=Lax cookie valid for the configured session lifetime (two hours by default). HTTPS uses the Secure, host-only `__Host-authrook` cookie. Loopback HTTP uses `authrook`.
 4. On each protected request, have your backend forward only that cookie to the trusted AuthRook service at `GET /api/auth/me`. Fail closed on errors. Use the returned UUID to load local permissions. Never trust a user ID supplied by the frontend.
 
@@ -47,22 +47,25 @@ Routes below are relative to `/api/auth`. POST accepts JSON and requires an Orig
 | GET | /policy | Public form settings only. Returns registrationOpen, passwordMinChars and passwordMaxBytes. |
 | POST | /signup | email. Generic acknowledgment even when closed. Repeat to resend when open. |
 | POST | /forgot-password | email. Generic acknowledgment. |
-| POST | /verify, /reset-password | token and password. Returns updated and enrollment (grant and secret), or null enrollment on reset with confirmed MFA. |
-| POST | /mfa/confirm | grant and new code. Sets a session cookie and returns signedIn and eight recovery codes. |
-| POST | /login | email, password and optional code. Returns enrollmentRequired, mfa challenge or signedIn. |
+| POST | /verify, /reset-password | token and password. Returns updated and enrollment (grant and secret), or null if first enrollment is unnecessary. |
+| POST | /mfa/request | email. Generic acknowledgment for first enrollment. |
+| POST | /mfa/verify | Dedicated token and current password. Returns updated and enrollment. |
+| POST | /login/confirm | Challenge token as token and authenticator or recovery code. Returns signedIn, user and empty codes. |
+| POST | /mfa/confirm | grant and new code. Sets a session cookie and returns signedIn, user and eight recovery codes. |
+| POST | /login | email, password and optional code. Returns enrollmentRequired, mfa with challenge, or signedIn with user and empty codes. |
 | POST | /mfa/replace | Session, password and current TOTP or unused recovery code. Returns a replacement grant and secret. |
 | POST | /mfa/replace/confirm | Same session, grant and new code. Replaces the authenticator and recovery codes, revokes all sessions and returns replaced and eight codes. Sign in again. |
 | POST | /mfa/recovery-codes | Session, password and fresh TOTP. Invalidates previous recovery codes and pending replacement. Returns eight new codes. |
-| GET | /me | id, email and mfa, or HTTP 401. |
+| GET | /me | id, email and session mfa boolean, or HTTP 401. |
 | GET | /sessions | Session IDs, issue and expiry times, current flag. |
 | POST | /revoke | id of a session belonging to this account. |
 | POST | /logout, /logout-all | Revoke the current or all sessions. |
 
-Signup and password reset acknowledge the request without revealing eligibility or confirming delivery. For eligible requests the API commits a one-use link and an encrypted PostgreSQL job together. Only the newest link for that address and purpose works, for up to 15 minutes. Avoid automatic resends.
+Signup, first enrollment and password reset acknowledge the request without revealing eligibility or confirming delivery. For eligible requests the API commits a one-use link and an encrypted PostgreSQL job together. Only the newest link for that address and purpose works, for up to 15 minutes. Avoid automatic resends.
 
-Unauthenticated probes are `GET /health/live` and `GET /health/ready`. Default limits per ten-minute window are 150 POST requests per peer, 12 sign-in attempts per email, five combined mail requests per email and eight redemption attempts per token. A sign-in with MFA uses two requests. MFA confirmation allows eight attempts per grant and changes allow eight attempts per account per ten minutes.
+Unauthenticated probes are `GET /health/live` and `GET /health/ready`. Default limits per ten-minute window are 150 POST requests per peer, 12 sign-in attempts per email, five combined mail requests per email and eight redemption attempts per token. Combined login uses one request. Separate screens use two. A challenge expires after five minutes and permits five attempts. MFA confirmation allows eight attempts per grant and changes allow eight attempts per account per ten minutes.
 
-**MFA recovery.** A replacement keeps the original factor active until confirmation. A recovery code used to start replacement is spent immediately. Starting another replacement invalidates the first grant. Ending the initiating session cancels the grant. A password reset invalidates pending setup and all sessions, preserves confirmed factors and only restarts setup for an unfinished account.
+**MFA recovery.** A replacement keeps the original factor active until confirmation. A recovery code used to start replacement is spent immediately. Starting another replacement invalidates the first grant. Ending the initiating session cancels the grant. A password reset invalidates pending setup and all sessions, preserves confirmed factors and only restarts setup for an unfinished account when MFA is required.
 
 If the confirmation response is lost, try signing in with the newly configured authenticator. Regenerate codes with the password and a fresh TOTP after sign-in. If all factors and recovery codes are lost, access remains closed. There is no email-only bypass. Enrollment, replacement, recovery-code use, regeneration and password reset each queue an encrypted security notice.
 

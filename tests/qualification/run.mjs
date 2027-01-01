@@ -69,6 +69,7 @@ async function provision() {
   up('core','peer','admin');
   await ready();
   client('seed');
+  report.loginPaths=JSON.parse(client('headless'));
   client('healthy');
 }
 
@@ -138,6 +139,7 @@ async function restore() {
   query(`begin;
     select studio.control('admin-revoke',null);
     delete from studio.codes;
+    delete from auth.login_challenges;
     delete from auth.mfa_grants;
     delete from auth.sessions;
     delete from auth.reset_requests;
@@ -153,7 +155,7 @@ async function restore() {
     and (select count(*) from auth.users where disabled_at is not null)=2
     and not exists(select from auth.sessions) and not exists(select from auth.links)
     and not exists(select from auth.mail_outbox) and not exists(select from auth.reset_requests)
-    and not exists(select from auth.mfa_grants) and not exists(select from studio.tickets)
+    and not exists(select from auth.login_challenges) and not exists(select from auth.mfa_grants) and not exists(select from studio.tickets)
     and not exists(select from studio.pending) and not exists(select from studio.sessions)
     and not exists(select from studio.codes) and not exists(select from auth.recovery_codes)`),'t');
   up('core','peer','admin');

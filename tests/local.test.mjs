@@ -44,10 +44,11 @@ test('demo handles MFA challenge, invalid code, successful session and sign out'
   const doc=page(t);
   let user;
   const auth={getUser:async()=>user,signOut:async()=>{user=null;},signIn:async input=>{
-    if(!input.code) return {mfa:true};
+    return {nextStep:'VERIFY_MFA'};
+  },confirmSignIn:async input=>{
     if(input.code!=='123456') throw Error('Invalid code');
-    assert.equal(input.password,'example');
-    user={email:input.email};
+    assert.equal(input.password,undefined);
+    user={email:'test@example.test'};
     return {signedIn:true};
   }};
   await mount(doc,auth,'/');
@@ -64,8 +65,8 @@ test('demo handles MFA challenge, invalid code, successful session and sign out'
 test('verification and reset require user action, respect policy and preserve MFA',async t=>{
   let count=0;
   const auth={getPolicy:async()=>({registrationOpen:false,passwordMinChars:21}),
-    verify:async({token})=>{count++;assert.equal(token,'proof');return {enrollment:{grant:'id',secret:'KEY'}};},
-    confirmEnrollment:async({grant})=>{assert.equal(grant,'id');return {codes:['one','two']};},
+    verifyEmail:async()=>{count++;return {enrollment:{grant:'id',secret:'KEY'}};},
+    confirmEnrollment:async({grant})=>{assert.equal(grant,undefined);return {codes:['one','two']};},
     resetPassword:async()=>({enrollment:null})};
   const closed=page(t,'/?signup');
   await mount(closed,auth,'/');

@@ -2,7 +2,7 @@
 
 ## Rollout
 
-Drain the previous services. Apply migrations through [0013](../../migrations/0013_dashboard.sql) and rerun [grants.sql](grants.sql) using the [production procedure](README.md), including on Core-only installations. Schedule time for index creation on existing tables. Start the matching Core replicas and workers, check their reports, then optionally start [Studio](STUDIO.md). Keep its gateway private. Public ingress must return 404 for these routes.
+Drain the previous services. Apply migrations through [0014](../../migrations/0014_headless.sql) and rerun [grants.sql](grants.sql) using the [production procedure](README.md), including on Core-only installations. Schedule time for index creation on existing tables. Start the matching Core replicas and workers, check their reports, then optionally start [Studio](STUDIO.md). Keep its gateway private. Public ingress must return 404 for these routes.
 
 The Studio login has privileged access through restricted database functions. It cannot read application tables directly, issue operator tickets or decrypt Core mail or MFA secrets. Protect its database credentials as administrator credentials. The private listener checks the owner session under lock in the same transaction as each operation. A concurrent revocation or recovery serializes with it. Writes require a password and TOTP verification within five minutes.
 
@@ -33,7 +33,7 @@ The dashboard counts recorded application `login` events as successful sign-ins 
 
 Pages contain `items` and `next`. For users and sessions, `limit` defaults to 25 and accepts 1–50. Pass `next` as the exclusive UUID `after` on the next request. Preserve filters. For history, pass `next` as the exclusive decimal string `before`. Stop at null or an empty page. Pages reflect live data. Refresh the first page to pick up new activity.
 
-Policy edits accept `revision` plus `registration_open` (boolean), `password_min_chars` (15–64), `session_seconds` (300–7200) or `login_limit` (4–12). Omitted or null settings remain unchanged. For example, `{"revision":3,"registration_open":false}` closes registration and invalidates outstanding signup links if revision 3 is current. Changes and audit events commit together.
+Policy edits accept `revision` plus `mfa_mode` (required, optional or disabled), `registration_open` (boolean), `password_min_chars` (15–64), `session_seconds` (300–7200) or `login_limit` (4–12). Omitted or null settings remain unchanged. For example, `{"revision":3,"registration_open":false}` closes registration and invalidates outstanding signup links if revision 3 is current. Changes and audit events commit together.
 
 ### Studio monitoring
 

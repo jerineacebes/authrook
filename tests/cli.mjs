@@ -48,14 +48,15 @@ async function api(name,body,status=200,cookie='') {
   assert.equal(res.status,status,name+' got HTTP '+res.status);
   return {...await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]};
 }
-async function link(email,page,base=origin,expectedText='') {
+async function link(email,page,base=origin,expectedText='',enrollment=false) {
   const mail='http://127.0.0.1:'+mailPort+'/api/v1/';
   for(let i=0;i<60;i++) {
     const {messages}=await (await fetch(mail+'messages')).json();
     for(const m of messages.filter(m=>m.To[0].Address===email)) {
       const {Text}=await (await fetch(mail+'message/'+m.ID)).json();
-      const token=Text.split(base+page+'#')[1]?.trim();
-      if(token && /^[\w-]{43}$/.test(token)) {
+      const token=Text.split(base+page+'#')[1]?.split(/\s/)[0];
+      if(enrollment!==Boolean(token?.startsWith('enroll.'))) continue;
+      if(token && /^(?:enroll\.)?[\w-]{43}$/.test(token)) {
         assert.ok(Text.includes(expectedText),'Expected saved email template');
         return token;
       }
@@ -91,19 +92,63 @@ async function demoFlow(demo) {
   }});
   const email='demo-'+randomUUID()+'@example.test';
   await client.signUp({email});
-  const {enrollment}=await client.verify({token:await link(email,'/verify-email',demo),password:randomUUID()});
-  const {codes}=await client.confirmEnrollment({grant:enrollment.grant,code:totp(enrollment.secret)});
+  const {enrollment}=await client.verifyEmail({token:await link(email,'/verify-email',demo),password:randomUUID()});
+  const {codes}=await client.confirmEnrollment({code:totp(enrollment.secret)});
   assert.equal((await client.getUser()).email,email);
   await client.requestPasswordReset({email});
   const password=randomUUID();
   const result=await client.resetPassword({token:await link(email,'/reset-password',demo),password});
   assert.equal(result.enrollment,null);
   assert.equal(await client.getUser(),null);
-  assert.equal((await client.signIn({email,password})).mfa,true);
-  assert.ok((await client.signIn({email,password,code:codes[0]})).signedIn);
+  assert.equal((await client.signIn({email,password})).nextStep,'VERIFY_MFA');
+  assert.ok((await client.confirmSignIn({code:codes[0]})).signedIn);
   await client.signOut();
   assert.equal(await client.getUser(),null);
   console.log('PASS packaged demo SDK signup, Mailpit, verification, enrollment, reset, revocation and logout');
+}
+async function policyFlow(demo,owner) {
+  const {createClient}=await import(pathToFileURL(join(cwd,'package/local/sdk.mjs')));
+  let cookie='';
+  const client=createClient({fetch:async(path,init)=>{
+    const res=await fetch(demo+path,{...init,headers:{...init.headers,origin:demo,cookie}});
+    cookie=res.headers.get('set-cookie')?.split(';')[0]??cookie;
+    return res;
+  }});
+  const set=async mfa_mode=>{
+    const {revision}=(await admin('policy',undefined,owner)).data;
+    await admin('policy',{revision,mfa_mode},owner);
+  };
+  const email=randomUUID()+'@example.test',password=randomUUID();
+  await set('disabled');
+  await client.signUp({email});
+  const verified=await client.verifyEmail({password,token:await link(email,'/verify-email',demo)});
+  assert.equal(verified.nextStep,'SIGN_IN');
+  assert.equal((await client.signIn({email,password})).user.mfa,false);
+  const weak=cookie;
+  await set('optional');
+  assert.equal((await client.getUser()).mfa,false);
+  await set('required');
+  assert.equal(await client.getUser(),null);
+  assert.equal((await client.signIn({email,password})).nextStep,'VERIFY_ENROLLMENT_EMAIL');
+  await client.requestEnrollment({email});
+  const token=await link(email,'/verify-email',demo,'existing password',true);
+  const {enrollment}=await client.verifyEmail({password,token});
+  const {codes}=await client.confirmEnrollment({code:totp(enrollment.secret)});
+  const strong=cookie;
+  await assert.rejects(client.verifyEmail({password,token}),e=>e.status===400);
+  await set('disabled');
+  cookie=weak;
+  assert.equal(await client.getUser(),null);
+  assert.equal((await client.signIn({email,password})).user.mfa,false);
+  await set('optional');
+  assert.equal(await client.getUser(),null);
+  assert.equal((await client.signIn({email,password})).nextStep,'VERIFY_MFA');
+  await assert.rejects(client.confirmSignIn({code:'invalid'}),e=>e.status===401);
+  assert.ok((await client.confirmSignIn({code:codes[0]})).user.mfa);
+  await set('required');
+  cookie=strong;
+  assert.ok((await client.getUser()).mfa);
+  console.log('PASS Studio MFA transitions, dedicated enrollment, code retry and permanent revocation');
 }
 async function local() {
   const demoPort=port+3;
@@ -178,6 +223,7 @@ async function local() {
   assert.equal(sql('select count(*) from auth.users'),'2');
   assert.equal((await admin('me',undefined,session.cookie)).data.role,'owner');
   await assert.rejects(cli('studio','bootstrap'));
+  await policyFlow(demo,session.cookie);
   await cli('studio','disable');
   assert.ok(!(await (await fetch(demo)).text()).includes('studio.localhost:'));
   assert.equal((await fetch(demo+'/api/auth/policy')).status,200);
@@ -267,7 +313,7 @@ async function fresh() {
   await api('me',undefined,401,session.cookie);
   await admin('me',undefined,adminSession.cookie,401);
   await installation.check();
-  console.log('PASS schema 13 identity, spent recovery, revocation, pending MFA, custom mail and encrypted retry across upgrade');
+  console.log('PASS schema 14 identity, spent recovery, revocation, pending MFA, custom mail and encrypted retry across upgrade');
   await api('reset-password',{token:freshReset,password:randomUUID()});
   await assert.rejects(cli('rollback'),/No previous/);
   console.log('PASS blocked redirect, compatible upgrade, repeat deployment, retained reset link and rollback without session revival');

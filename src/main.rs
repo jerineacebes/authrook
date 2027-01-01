@@ -115,7 +115,7 @@ async fn protect(
 async fn cleanup(db: Db) {
     loop {
         // Bound work per pass and catch up gradually after downtime.
-        let result=sqlx::query("with expired_grants as (
+        let result=sqlx::query("with challenges as (delete from auth.login_challenges where digest in (select digest from auth.login_challenges where expires<=now() order by expires limit 500)), expired_grants as (
             delete from auth.mfa_grants where user_id in (select user_id from auth.mfa_grants where expires<=now() order by expires limit 500) and expires<=now()),
             links as (delete from auth.links where digest in (select digest from auth.links where expires<=now() order by expires limit 500) and expires<=now()),
             limits as (delete from auth.limits where bucket in (select bucket from auth.limits where expires<=now() order by expires limit 500) and expires<=now())
@@ -226,11 +226,25 @@ async fn main() -> anyhow::Result<()> {
             .expect("single initialization");
     }
     let production = deployment::production()?;
-    let db = PgPoolOptions::new()
+    let pool = PgPoolOptions::new()
         .max_connections(12)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect_with(deployment::database(production)?)
-        .await?;
+        .acquire_timeout(Duration::from_secs(5));
+    // A recently returned Core connection just completed a query. Avoid a second
+    // round trip on each checkout. Probe idle connections before reusing them.
+    let pool = if matches!(cmd, Command::Serve) {
+        pool.test_before_acquire(false)
+            .before_acquire(|connection, metadata| {
+                Box::pin(async move {
+                    if metadata.idle_for >= Duration::from_secs(5) {
+                        sqlx::Connection::ping(connection).await?;
+                    }
+                    Ok(true)
+                })
+            })
+    } else {
+        pool
+    };
+    let db = pool.connect_with(deployment::database(production)?).await?;
     if production {
         deployment::check_role(&db, &cmd).await?;
     }

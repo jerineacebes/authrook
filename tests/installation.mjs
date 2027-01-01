@@ -49,7 +49,7 @@ export async function checkpoint({docker,compose,sql,api,link,verify,settings,re
   assert.match(before.database,/^authrook\|authrook\|\d+$/);
   assert.equal(before.users.length,2);
   for(const id of [...before.users,before.owner]) assert.match(id,/^[a-f0-9-]{36}$/);
-  assert.equal(migrations.length,13);
+  assert.equal(migrations.length,14);
   assert.deepEqual(before.schema,migrations.map((file,i)=>
     (i+1)+'|'+hash('sha384',readFileSync('migrations/'+file))));
   const image=docker(['inspect','--format','{{.Image}}',container('auth')]);

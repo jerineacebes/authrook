@@ -99,6 +99,17 @@ async function requestSignup(email) {
 
 Here `email` comes from a submitted form. Show a generic acknowledgment and handle the [verification link and MFA enrollment](packages/client/README.md) on your own pages. Check each protected request with the [server SDK](packages/server/README.md).
 
+Use the headless SDK with one form or separate screens. On a combined form pass code alongside email and password. On separate screens submit the password once.
+
+~~~js
+const result = await auth.signIn({ email, password });
+if (result.nextStep === 'VERIFY_MFA') showCodeForm();
+if (result.nextStep === 'VERIFY_ENROLLMENT_EMAIL') showEnrollmentRequest();
+if (result.nextStep === 'DONE') showDashboard(result.user);
+~~~
+
+In the code form call `auth.confirmSignIn({ code })`. The SDK holds the challenge in memory. Use `auth.ready()` for initial identity, `auth.currentUser` for display and `auth.onAuthStateChange(listener)` for updates. Application MFA defaults to Required. Review [mode changes and schema 14 migration](deploy/production/POLICIES.md) before upgrading. Older SDKs must be replaced together with Core.
+
 ## Documentation
 
 | Task | Guides |

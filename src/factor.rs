@@ -164,6 +164,14 @@ pub async fn confirm_setup(
     };
     keys::lock_writer(c, false).await?;
     let active = keys::writer(c).await?;
+    sqlx::query("delete from auth.login_challenges where user_id=$1")
+        .bind(id)
+        .execute(&mut *c)
+        .await?;
+    sqlx::query("delete from auth.sessions where user_id=$1 and not mfa")
+        .bind(id)
+        .execute(&mut *c)
+        .await?;
     if session.is_some() {
         sqlx::query("delete from auth.factors where user_id=$1")
             .bind(id)

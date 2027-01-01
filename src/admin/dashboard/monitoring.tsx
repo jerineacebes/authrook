@@ -65,7 +65,7 @@ function filters(q:Filters,items:Audit[]) {
 
 function changes({before,after}:Audit) {
   if(!before || !after) return '';
-  const fields={revision:'Revision',registration_open:'Registration',password_min_chars:'Minimum characters',
+  const fields={mfa_mode:'Application MFA',revision:'Revision',registration_open:'Registration',password_min_chars:'Minimum characters',
     session_seconds:'Session seconds',login_limit:'Login limit'};
   const rows=Object.entries(fields).filter(([key])=>before[key]!==after[key]).map(([key,title])=>
     [title,String(before[key]),String(after[key])]);

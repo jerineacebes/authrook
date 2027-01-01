@@ -40,7 +40,7 @@ export function imageId(image,required=true) {
 export function compatible(image) {
   const labels=docker(['image','inspect','--format','{{json .Config.Labels}}',image],{optional:true});
   const metadata=labels && JSON.parse(labels);
-  return metadata?.['io.authrook.cli']==='1' && metadata['io.authrook.schema']==='13';
+  return metadata?.['io.authrook.cli']==='1' && metadata['io.authrook.schema']==='14';
 }
 
 export function ensureImage(image) {

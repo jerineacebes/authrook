@@ -22,7 +22,7 @@ const fixtures={
   audit:{items:[{id:'1',action:'admin_login',actor:'studio',outcome:'success'}]},
   health:{alerts:['backup_unknown'],status:'degraded',mail:{queued:0,leased:1,retry:2,accepted:4,failed:0}},
   users:{items:[{email:'<b>private</b>@example.test',verifiedAt:'2025-03-12',mfa:true}],next:'second'},
-  sessions:{items:[]}, policy:{registration_open:false,password_min_chars:18,login_limit:5,session_seconds:300,revision:2},
+  sessions:{items:[]}, policy:{mfa_mode:'required',registration_open:false,password_min_chars:18,login_limit:5,session_seconds:300,revision:2},
   'users?after=second':{items:[{email:'second@example.test'}]}
 };
 fixtures.dashboard={overview:fixtures.overview,health:fixtures.health,audit:fixtures.audit};
@@ -566,15 +566,17 @@ test('policy review submits only changes, warns about closure and reloads the re
   });
   await ui.start;
   const fields=ui.$('#policy').elements;
+  fields.mfa_mode.value='disabled';
   fields.registration_open.checked=false;
   fields.password_min_chars.value='20';
   fields.session_seconds.value='900';
   await ui.click('#policy .commit');
+  assert.match(ui.text(),/including enrolled users/);
   assert.match(ui.text(),/invalidate all pending signup links/);
   assert.match(ui.text(),/18 → 20/);
   assert.equal(ui.writes.length,0);
   await ui.confirm();
-  assert.deepEqual(ui.writes,[{path:'policy',body:{revision:2,registration_open:false,password_min_chars:20,session_seconds:900}}]);
+  assert.deepEqual(ui.writes,[{path:'policy',body:{revision:2,mfa_mode:'disabled',registration_open:false,password_min_chars:20,session_seconds:900}}]);
   assert.match(ui.text(),/Saved revision 3/);
   assert.equal(ui.$('#policy').elements.registration_open.checked,false);
 });

@@ -50,7 +50,7 @@ const deployment=[
 ].map(file=>'deploy/production/'+file);
 const archive=resolve(out,'authrook-deployment-'+version+'.tgz');
 const migrations=['auth','factor_keys','mail_outbox','mfa_grants','headless','account_lifecycle',
-  'policies','studio','management','overview','email_settings','monitoring','dashboard']
+  'policies','studio','management','overview','email_settings','monitoring','dashboard','headless']
   .map((name,i)=>'migrations/'+String(i+1).padStart(4,'0')+'_'+name+'.sql');
 const files=['brand/authrook-black.svg','brand/authrook-white.svg','LICENSE-APACHE','LICENSE-MIT','PRODUCTION_READINESS.md','README.md','SECURITY.md',
   'CHANGELOG.md','ROADMAP.md','docs/local.md','docs/reference.md','docs/install.md',

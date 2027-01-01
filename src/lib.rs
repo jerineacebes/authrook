@@ -183,6 +183,19 @@ pub async fn issue_link(
     purpose: &str,
 ) -> Result<Option<String>> {
     let db = &mut **tx;
+    if purpose == "enroll" {
+        let mode = policy(&mut *db).await?.mfa_mode;
+        let enrolled: bool = sqlx::query_scalar(
+            "select exists(select from auth.users u join auth.factors f on f.user_id=u.id
+             where u.email=$1)",
+        )
+        .bind(email)
+        .fetch_one(&mut *db)
+        .await?;
+        if mode == "disabled" || enrolled {
+            return Ok(None);
+        }
+    }
     if purpose == "signup" && !policy(&mut *db).await?.registration_open {
         event(db, None, "signup_closed").await?;
         return Ok(None);
@@ -201,7 +214,7 @@ pub async fn issue_link(
     let result = sqlx::query(
         "insert into auth.links(digest,email,purpose) select $1,$2,$3
  where ($3='signup' and not exists(select from auth.users where email=$2))
- or ($3='reset' and exists(select from auth.users where email=$2 and disabled_at is null))",
+ or ($3 in ('reset','enroll') and exists(select from auth.users where email=$2 and disabled_at is null))",
     )
     .bind(digest(&value))
     .bind(email)
@@ -213,6 +226,10 @@ pub async fn issue_link(
 async fn set_password(c: &mut PgConnection, id: Uuid, hash: &str) -> Result<()> {
     sqlx::query("insert into auth.passwords(user_id,phc) values($1,$2) on conflict(user_id) do update set phc=excluded.phc, changed_at=now()").bind(id).bind(hash).execute(&mut *c).await?;
     sqlx::query("delete from auth.reset_requests where user_id=$1")
+        .bind(id)
+        .execute(&mut *c)
+        .await?;
+    sqlx::query("delete from auth.login_challenges where user_id=$1")
         .bind(id)
         .execute(&mut *c)
         .await?;
@@ -307,6 +324,60 @@ pub async fn authenticate(c: &mut PgConnection, proof: &VerifiedPassword) -> Res
     .fetch_optional(c)
     .await?)
 }
+/// The caller holds both the shared policy lock and the authenticated user lock.
+pub async fn start_challenge(c: &mut PgConnection, proof: &VerifiedPassword) -> Result<String> {
+    let value = token();
+    sqlx::query(
+        "insert into auth.login_challenges(digest,user_id,epoch,replacement) values($1,$2,$3,$4)",
+    )
+    .bind(digest(&value))
+    .bind(proof.id)
+    .bind(proof.epoch)
+    .bind(&proof.checked.replacement)
+    .execute(c)
+    .await?;
+    Ok(value)
+}
+
+// Lock the account before consuming a challenge. Rollback on a mistyped code
+// restores the challenge, while the rate limit lives outside this transaction.
+pub async fn consume_challenge(
+    c: &mut PgConnection,
+    value: &str,
+) -> Result<Option<(Uuid, VerifiedPassword, String)>> {
+    let key = digest(value);
+    let row: Option<(Uuid, String, i64, String)> = sqlx::query_as(
+        "select u.id,u.email,u.auth_epoch,p.phc from auth.users u
+         join auth.passwords p on p.user_id=u.id join auth.login_challenges l on l.user_id=u.id
+         where l.digest=$1 and u.disabled_at is null and u.verified_at is not null for update of u,p",
+    )
+    .bind(&key)
+    .fetch_optional(&mut *c)
+    .await?;
+    let Some((id, email, epoch, phc)) = row else {
+        return Ok(None);
+    };
+    let replacement = sqlx::query_scalar::<_, Option<String>>(
+        "delete from auth.login_challenges where digest=$1 and epoch=$2 and expires>clock_timestamp()
+         returning replacement",
+    )
+    .bind(key)
+    .bind(epoch)
+    .fetch_optional(c)
+    .await?;
+    Ok(replacement.map(|replacement| {
+        (
+            id,
+            VerifiedPassword {
+                id,
+                epoch,
+                checked: PasswordWork { phc, replacement },
+            },
+            email,
+        )
+    }))
+}
+
 /// Call in the same transaction as successful second-factor verification.
 /// A stale proof must never overwrite a reset, even if used outside the normal lock order.
 pub async fn upgrade_password(c: &mut PgConnection, proof: &VerifiedPassword) -> Result<()> {
@@ -337,9 +408,19 @@ pub async fn benchmark_password() -> Result<()> {
 
 pub async fn session(c: &mut PgConnection, id: Uuid, mfa: bool, seconds: i32) -> Result<String> {
     let value = token();
-    sqlx::query("insert into auth.sessions(token,user_id,expires,mfa) values($1,$2,now()+make_interval(secs=>$3::int),$4)")
- .bind(digest(&value)).bind(id).bind(seconds).bind(mfa).execute(&mut *c).await?;
-    event(c, Some(id), "login").await?;
+    // Keep audit and issuance atomic even if the caller is outside a transaction.
+    sqlx::query(
+        "with issued as (
+            insert into auth.sessions(token,user_id,expires,mfa)
+            values($1,$2,now()+make_interval(secs=>$3::int),$4) returning user_id
+         ) select auth.record_event(user_id,'login') from issued",
+    )
+    .bind(digest(&value))
+    .bind(id)
+    .bind(seconds)
+    .bind(mfa)
+    .execute(c)
+    .await?;
     Ok(value)
 }
 #[cfg(test)]

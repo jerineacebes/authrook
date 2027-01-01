@@ -24,21 +24,24 @@ export async function mount(doc,auth,pathname,token) {
     };
   }
   async function account() {
-    const user=await auth.getUser();
+    const user=auth.currentUser ?? await auth.getUser();
     if(!user) return login();
-    screen('Signed in','<p>Verified account</p><code></code><p>Multi-factor authentication is active.</p>',
+    screen('Signed in','<p>Verified account</p><code></code><p>'+(user.mfa?'Multi-factor authentication is active.':'Signed in with a password.')+'</p>',
       'Sign out',async()=>{await auth.signOut();login();},'');
     form.querySelector('code').textContent=user.email;
   }
   function login() {
     screen('Sign in',email+'<label for="password">Password <a href="/?forgot">Forgot password?</a></label>'+password,
       'Continue',async()=>{
-        const credentials={email:value('email'),password:value('password')};
-        const result=await auth.signIn(credentials);
-        if(result.enrollmentRequired) return requestMail(false);
+        const address=value('email');
+        const result=await auth.signIn({email:address,password:value('password')});
+        if(result.nextStep==='VERIFY_ENROLLMENT_EMAIL') {
+          await auth.requestEnrollment({email:address});
+          return screen('Check Mailpit','<p>Open your enrollment link and enter your current password.</p>');
+        }
         if(result.signedIn) return account();
         screen('Verify sign-in','<label for="code">Authenticator or recovery code</label>'+code,'Sign in',async()=>{
-          const result=await auth.signIn({...credentials,code:value('code').trim()});
+          const result=await auth.confirmSignIn({code:value('code').trim()});
           if(!result.signedIn) throw Error('Sign-in incomplete. Start again.');
           await account();
         });
@@ -52,10 +55,10 @@ export async function mount(doc,auth,pathname,token) {
       screen('Check Mailpit','<p>If eligible, your local inbox will receive a link that expires in 15 minutes.</p>');
     });
   }
-  function enroll({secret,grant}) {
+  function enroll({secret}) {
     screen('Add an authenticator','<p>Enter this time-based setup key in your authenticator.</p><code></code><label for="code">Six-digit code</label>'+code,
       'Confirm setup',async()=>{
-        const {codes}=await auth.confirmEnrollment({grant,code:value('code').trim()});
+        const {codes}=await auth.confirmEnrollment({code:value('code').trim()});
         screen('Save recovery codes','<p>Store these single-use codes offline before continuing.</p><pre></pre>',
           'I saved my codes',account,'');
         form.querySelector('pre').textContent=codes.join('\n');
@@ -65,15 +68,17 @@ export async function mount(doc,auth,pathname,token) {
   try {
     if(signup || pathname==='/reset-password') {
       if(!token) return screen('Invalid link','<p>Open a fresh email link from Mailpit.</p>');
+      if(token==='enroll') return screen('Verify your account','<label for="password">Current password</label>'+password,
+        'Set up authenticator',async()=>enroll((await auth.verifyEmail({password:value('password')})).enrollment));
       const policy=await auth.getPolicy();
       return screen(signup?'Verify email':'Reset password','<label for="password">New password · '+
         policy.passwordMinChars+'+ characters</label>'+password.replace('current-password','new-password'),
         signup?'Verify and continue':'Update password',async()=>{
-          const input={token,password:value('password')};
-          const result=signup?await auth.verify(input):await auth.resetPassword(input);
+          const input={password:value('password')};
+          const result=signup?await auth.verifyEmail(input):await auth.resetPassword(input);
           token=null;
           if(result.enrollment) enroll(result.enrollment);
-          else screen('Password updated','<p>Sign in again with your new password and authenticator.</p>');
+          else screen('Password updated','<p>Sign in again with your new password.</p>');
         });
     }
     if(doc.location.search==='?forgot') return requestMail(false);
@@ -89,9 +94,21 @@ export async function mount(doc,auth,pathname,token) {
 }
 
 if(typeof document!=='undefined') {
-  const {createClient,takeEmailToken}=await import('./sdk.mjs');
-  const token=takeEmailToken();
+  const {createClient}=await import('./sdk.mjs');
+  const auth=createClient();
+  const token=auth.captureEmailLink();
   window.addEventListener('pagehide',()=>document.querySelector('main').replaceChildren());
   window.addEventListener('pageshow',e=>{if(e.persisted) location.reload();});
-  mount(document,createClient(),location.pathname,token);
+  let revalidating=false;
+  auth.onAuthStateChange(event=>{
+    if(event==='REVALIDATING') {
+      revalidating=true;
+      document.querySelector('form').replaceChildren();
+    } else if((event==='SIGNED_OUT' && location.pathname==='/') || revalidating) {
+      revalidating=false;
+      if(event==='UNAVAILABLE') document.querySelector('[role=alert]').textContent='Unable to verify your session. Reload to retry.';
+      else location.replace('/');
+    }
+  });
+  mount(document,auth,location.pathname,token);
 }

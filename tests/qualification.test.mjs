@@ -19,14 +19,16 @@ const scan={highOrCritical:0,secrets:0};
 const security={imageId:image,passed:true,components:10,database:'2026-12-31',fs:scan,image:scan};
 const metric={requests:1,p95:40,errors:0};
 function fixture(full) {
-  return {image,profile:full?'full':'short',passed:true,drills:{
+  const loginPaths=Object.fromEntries(['passwordOnly','combined','twoStep','confirmation','coreRead','serverRead']
+    .map(name=>[name,{...metric,requests:12}]));
+  return {image,loginPaths,profile:full?'full':'short',passed:true,drills:{
     replicaLoss:{elapsedMs:10},connectionExhaustion:{elapsedMs:20},postgresPromotion:{elapsedMs:100,recoveryMs:60,replayFenceVerified:true},
     restore:{elapsedMs:23000,userAndAdminVerified:true,restoreMs:12000,backupAgeAtStopMs:5000}
   },mail:{requested:full?1913:3,accepted:full?1913:3,late:0},phases:phases(full,20).map(p=>{
     const logins=Math.ceil(p.seconds/p.loginInterval),requests=Math.ceil(p.seconds/(2*p.loginInterval));
     return {...p,samples:3,missed:0,logins,requests,maxContainerMiB:42,maxContainerCpuPercent:3,maxCorePoolWaitMs:5,
       session:{...metric,requests:p.seconds*p.rate},password:{...metric,requests:logins},
-      factor:{...metric,requests:logins},reset:{...metric,requests}};
+      endToEnd:{...metric,requests:logins},factor:{...metric,requests:logins},reset:{...metric,requests}};
   })};
 }
 
@@ -40,6 +42,7 @@ test('long run requires explicit peak, doubles burst and rejects short evidence'
 
 test('reported success cannot override missing recovery, delayed mail, errors or changed image',()=>{
   for(const change of [
+    r=>delete r.loginPaths.serverRead,r=>delete r.phases[0].endToEnd,
     r=>r.drills.restore.userAndAdminVerified=false,r=>r.drills.restore.restoreMs=3600001,
     r=>r.drills.restore.backupAgeAtStopMs=300001,r=>r.drills.postgresPromotion.replayFenceVerified=false,
     r=>r.mail.late=20,r=>r.mail.requested=r.mail.accepted=1,
@@ -73,9 +76,9 @@ test('third-party workflow steps and active Docker bases are immutable',()=>{
 });
 
 test('a transferred image must preserve the tested layers, execution settings and revision',()=>{
-  const record={layers:['layer'],schema:13,commit:'tested',dirty:false,qualification:fixture(true),security};
+  const record={layers:['layer'],schema:14,commit:'tested',dirty:false,qualification:fixture(true),security};
   const actual={Os:'linux',Architecture:'amd64',RootFS:{Layers:['layer']},Config:{
-    User:'65532:65532',Labels:{'io.authrook.schema':'13','io.authrook.cli':'1',
+    User:'65532:65532',Labels:{'io.authrook.schema':'14','io.authrook.cli':'1',
       'org.opencontainers.image.source':'https://github.com/jerineacebes/authrook'},
     Env:['PATH=/usr/local/bin'],Entrypoint:['authrook'],Cmd:['serve']
   }};

@@ -127,7 +127,7 @@ test('guided launch reports progress and readiness against simulated Docker and 
     child.execFile=(name,args,opts,done)=>done(null,'--wait');
     child.spawnSync=(name,args,options)=>{
       let stdout='';
-      if(args[0]==='image') stdout=args.includes('{{.Id}}')?'image':'{"io.authrook.cli":"1","io.authrook.schema":"13"}';
+      if(args[0]==='image') stdout=args.includes('{{.Id}}')?'image':'{"io.authrook.cli":"1","io.authrook.schema":"14"}';
       if(args[0]==='volume') stdout=args.at(-1).replace(/_database$/,'');
       if(args.at(-1)==='worker' && args.includes('ps')) stdout='worker';
       if(options.input?.includes('observations')) stdout='t';

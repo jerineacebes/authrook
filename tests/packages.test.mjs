@@ -39,7 +39,7 @@ test('browser routes, MFA and HTTP errors', async () => {
     if(url.endsWith('/me'))return Response.json({}, {status:401});
     if(url.endsWith('/login')){
       assert.equal(JSON.parse(init.body).code,'123456');
-      return Response.json({data:{signedIn:true,codes:[]}});
+      return Response.json({data:{signedIn:true,codes:[],user}});
     }
     return Response.json({message:'slow down'}, {status:429});
   }});
@@ -73,7 +73,7 @@ test('middleware fails closed on missing, invalid or unavailable identity',async
   for(const [send,status] of [
     [()=>Response.json({}, {status:401}),401],
     [()=>{throw Error('offline')},503],
-    [()=>Response.json({data:{...user,mfa:false}}),503],
+    [()=>Response.json({data:{...user,mfa:null}}),503],
   ]){
     const auth=createAuth({url,fetch:send});
     const headers = {};
@@ -107,7 +107,7 @@ test('server rejects malformed and ambiguous session cookies before forwarding',
 test('both SDKs distinguish missing sessions from malformed identity and transport failures', async () => {
   for (const send of [
     () => Response.json({data:{...user, id:'invalid'}}),
-    () => Response.json({data:{...user, mfa:false}}),
+    () => Response.json({data:{...user, mfa:null}}),
     () => Response.json({data:{...user, email:' '}}),
     () => Response.json({data:user}, {status:202}),
     () => new Response('broken'),
@@ -151,8 +151,8 @@ test('client preserves error codes and numeric retry guidance without replaying 
 test('client rejects malformed success payloads across routes', async () => {
   const client = createClient({fetch: async () => Response.json({data:{signedIn:true}})});
   for (const call of [
-    () => client.signIn({}), () => client.signUp({}), () => client.verify({}),
-    () => client.requestPasswordReset({}), () => client.resetPassword({}),
+    () => client.signIn({}), () => client.signUp({}), () => client.verifyEmail({token}),
+    () => client.requestPasswordReset({}), () => client.resetPassword({token}),
     () => client.listSessions(), () => client.revokeSession(user.id),
     () => client.signOut(), () => client.signOutAll(),
   ]) {
@@ -177,7 +177,7 @@ test('client rejects legacy seed disclosure and incomplete MFA responses', async
   for (const [method,data] of [
     ['signIn',{mfa:true,secret:enrollment.secret}],
     ['signIn',{enrollmentRequired:true,signedIn:true}],
-    ['verify',{updated:true}],['verify',{updated:true,enrollment:null}],
+    ['verifyEmail',{updated:true}],
     ['resetPassword',{updated:true,enrollment:{secret:enrollment.secret}}],
     ['confirmEnrollment',{signedIn:true,codes:[]}],
     ['beginReplacement',{...enrollment,grant:'bad'}],
@@ -185,10 +185,10 @@ test('client rejects legacy seed disclosure and incomplete MFA responses', async
     ['regenerateRecoveryCodes',{codes:Array(8).fill(codes[0])}],
   ]) {
     const client=createClient({fetch:async()=>Response.json({data})});
-    await assert.rejects(client[method]({}),e=>e.status===503 && e.code==='unavailable');
+    await assert.rejects(client[method]({token}),e=>method.startsWith('confirm')?e.code==='restart_required':e.status===503 && e.code==='unavailable');
   }
   const client=createClient({fetch:async()=>Response.json({data:{enrollmentRequired:true}})});
-  assert.deepEqual(await client.signIn({}),{enrollmentRequired:true});
+  assert.deepEqual(await client.signIn({}),{nextStep:'VERIFY_ENROLLMENT_EMAIL'});
 });
 
 test('email helper removes valid and malformed fragments and never submits a proof', t => {
@@ -290,4 +290,144 @@ test('Studio packaging keeps the listener private and admin grants aligned',()=>
   assert.equal(grants('packages/cli/studio.sql'),grants('deploy/production/grants.sql'));
   const routes=path=>file(path).split('\n').filter(l=>l.includes('location ~'));
   assert.deepEqual(routes('packages/cli/studio.conf'),routes('deploy/production/studio.conf'));
+});
+
+test('headless login owns the proof, retries codes and does not read identity after success',async()=>{
+  const calls=[];
+  const client=createClient({fetch:async(path,init)=>{
+    const body=JSON.parse(init.body);
+    calls.push(path);
+    if(path.endsWith('/login')) return Response.json({data:{mfa:true,challenge:token}});
+    assert.deepEqual(Object.keys(body).sort(),['code','token']);
+    assert.ok(body.token===token);
+    if(calls.length===2) return Response.json({code:'invalid_credentials'}, {status:401});
+    return Response.json({data:{signedIn:true,codes:[],user}});
+  }});
+  const events=[];
+  const stop=client.onAuthStateChange(event=>events.push(event));
+  assert.equal(client.currentUser,undefined);
+  assert.deepEqual(await client.signIn({}),{nextStep:'VERIFY_MFA'});
+  await assert.rejects(client.confirmSignIn({code:'invalid'}),e=>e.status===401);
+  assert.equal((await client.confirmSignIn({code:'retry'})).nextStep,'DONE');
+  await assert.rejects(client.confirmSignIn({code:'again'}),e=>e.code==='restart_required');
+  assert.equal((await client.ready()).id,user.id);
+  assert.deepEqual(events,['SIGNED_IN']);
+  assert.equal(calls.length,3);
+  stop();
+  client.dispose();
+});
+
+test('overlapping reads share work, logout supersedes a late read and outages stay distinct',async()=>{
+  let release,reads=0;
+  const client=createClient({fetch:async path=>{
+    if(path.endsWith('/logout'))return Response.json({data:true});
+    if(++reads===1)await new Promise(resolve=>{release=resolve;});
+    if(reads===2)throw Error('offline');
+    return Response.json({data:user});
+  }});
+  const events=[];
+  client.onAuthStateChange(event=>events.push(event));
+  const first=client.ready();
+  assert.equal(first,client.getUser());
+  assert.equal(reads,1);
+  await client.signOut();
+  release();
+  await assert.rejects(first,e=>e.code==='superseded');
+  assert.equal(client.currentUser,null);
+  await assert.rejects(client.getUser(),e=>e.status===503);
+  assert.equal(client.currentUser,undefined);
+  assert.deepEqual(events,['SIGNED_OUT','UNAVAILABLE']);
+  assert.ok(await client.ready());
+});
+
+test('tabs share signals only and revalidate identity before displaying a user',async t=>{
+  const prior=globalThis.BroadcastChannel;
+  const channels=new Set(),events=[];
+  globalThis.window={};
+  globalThis.BroadcastChannel=class {
+    constructor(){ channels.add(this); }
+    postMessage(data){
+      events.push(data);
+      for(const peer of channels)if(peer!==this)peer.onmessage({data});
+    }
+    close(){channels.delete(this);}
+  };
+  t.after(()=>{delete globalThis.window;globalThis.BroadcastChannel=prior;});
+  const weak={...user,mfa:false};
+  const a=createClient({fetch:async path=>Response.json({data:path.endsWith('logout')?true:{signedIn:true,user:weak,codes:[]}})});
+  let reads=0;
+  const b=createClient({fetch:async()=>{reads++;return Response.json({data:weak});}});
+  await a.signIn({});
+  assert.equal((await b.ready()).mfa,false);
+  assert.equal(reads,1);
+  await a.signOut();
+  assert.equal(b.currentUser,null);
+  assert.deepEqual(events,['SIGNED_IN','SIGNED_OUT']);
+  a.dispose(); b.dispose();
+  assert.equal(channels.size,0);
+  const server=createAuth({url,fetch:async()=>Response.json({data:weak})});
+  assert.equal((await server.getUser({headers:{cookie}})).mfa,false);
+});
+
+test('SDK captures enrollment email once and hides grant across retries',async t=>{
+  const location=new URL('https://app.example.test/activate#enroll.'+token);
+  globalThis.location=location;
+  globalThis.history={replaceState:(_,__,href)=>{location.href=href;}};
+  t.after(()=>{delete globalThis.location;delete globalThis.history;});
+  const client=createClient({fetch:async(path,init)=>{
+    assert.equal(location.hash,'');
+    assert.equal(path,'/api/auth/mfa/verify');
+    assert.ok(JSON.parse(init.body).token===token);
+    return Response.json({data:{updated:true,enrollment:{grant:token,secret:'A'.repeat(32)}}});
+  }});
+  assert.equal(client.captureEmailLink(),'enroll');
+  const result=await client.verifyEmail({});
+  assert.equal(result.nextStep,'ENROLL_MFA');
+  assert.deepEqual(Object.keys(result.enrollment),['secret']);
+  client.dispose();
+  await assert.rejects(client.confirmEnrollment({}),e=>e.code==='restart_required');
+});
+
+test('headless contracts type-check and the browser SDK stays within its size budget', async()=>{
+  const {gzipSync}=await import('node:zlib');
+  assert.ok(gzipSync(readFileSync('packages/client/index.js')).length<=5*1024);
+  const result=spawnSync(process.execPath,[
+    'node_modules/typescript/bin/tsc','--noEmit','--strict','--target','es2022',
+    '--module','esnext','--moduleResolution','bundler','tests/sdk-contract.ts'
+  ],{encoding:'utf8'});
+  assert.equal(result.status,0,result.stdout);
+});
+
+test('failed logout retains the verified user and never retries the write',async t=>{
+  const original=globalThis.BroadcastChannel;
+  globalThis.window={};
+  globalThis.BroadcastChannel=class { constructor(){throw Error('blocked');} };
+  t.after(()=>{delete globalThis.window;globalThis.BroadcastChannel=original;});
+  let calls=0;
+  const client=createClient({fetch:async path=>{
+    calls++;
+    if(path.endsWith('logout')) throw Error('offline');
+    return Response.json({data:user});
+  }});
+  const events=[];
+  const stop=client.onAuthStateChange(event=>events.push(event));
+  await client.ready();
+  stop();
+  await assert.rejects(client.signOut(),e=>e.status===503);
+  assert.equal(client.currentUser.id,user.id);
+  assert.equal(calls,2);
+  assert.deepEqual(events,['INITIAL_SESSION']);
+  client.dispose();
+});
+
+test('replacement only exposes the setup key and forgets the grant after confirmation',async()=>{
+  const client=createClient({fetch:async(path,init)=>{
+    if(path.endsWith('/replace'))return Response.json({data:{grant:token,secret:'A'.repeat(32)}});
+    assert.ok(JSON.parse(init.body).grant===token);
+    return Response.json({data:{replaced:true,codes:Array.from({length:8},(_,i)=>String(i).repeat(22))}});
+  }});
+  assert.deepEqual(Object.keys(await client.beginReplacement({})),['secret']);
+  assert.equal((await client.confirmReplacement({code:'synthetic'})).codes.length,8);
+  assert.equal(client.currentUser,null);
+  await assert.rejects(client.confirmReplacement({}),e=>e.code==='restart_required');
 });
