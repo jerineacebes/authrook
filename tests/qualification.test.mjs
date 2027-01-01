@@ -70,6 +70,8 @@ test('third-party workflow steps and active Docker bases are immutable',()=>{
     'tests/qualification/compose.yaml','deploy/production/compose.yaml','deploy/production/studio.yaml',
     'tests/mail/compose.yaml','tests/production/compose.yaml','.github/workflows/ci.yml']) {
     const source=readFileSync(file,'utf8');
+    // The optional database image is inside a GitHub Actions expression.
+    if(file.endsWith('ci.yml')) assert.match(source,/image: .*'postgres:17-alpine@sha256:[a-f0-9]{64}'/);
     for(const [,ref] of source.matchAll(/^\s*(?:image:|FROM)\s+(\S+)/gm))
       if(!ref.startsWith('${') && !['scratch','authrook:local'].includes(ref)) assert.match(ref,/@sha256:[\da-f]{64}$/);
   }

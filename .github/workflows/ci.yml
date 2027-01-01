@@ -1,20 +1,36 @@
 name: Verify
 on:
-  push:
-    branches: ['**']
   pull_request:
   workflow_call:
   schedule:
     - cron: '19 2 * * 1'
 permissions:
   contents: read
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      checks: ${{ steps.plan.outputs.checks }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: plan
+        run: node scripts/ci-checks.mjs
   test:
+    needs: select
+    # Keep the required check red if selection failed.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 55
     services:
       session-db:
-        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        image: ${{ fromJSON(needs.select.outputs.checks).rust && 'postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73' || '' }}
         env:
           POSTGRES_PASSWORD: disposable
         ports:
@@ -24,19 +40,41 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Require successful check selection
+        if: needs.select.result != 'success' || !needs.select.outputs.checks
+        run: exit 1
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Test and pack CLI and SDKs
+          cache: ${{ github.event_name == 'pull_request' && fromJSON(needs.select.outputs.checks).node && 'npm' || '' }}
+      - name: Install and audit dependencies
+        if: fromJSON(needs.select.outputs.checks).node
         run: |
-          npm ci --ignore-scripts
+          npm ci --ignore-scripts --no-audit
           npm audit --audit-level=high
-          npm run studio:build
-          npm test
+      - name: Type check and build Studio
+        if: fromJSON(needs.select.outputs.checks).studio
+        run: npm run studio:build
+      - name: Run Node tests
+        if: fromJSON(needs.select.outputs.checks).node
+        run: npm test
+      - name: Validate packaged files and deployment instructions
+        run: |
           npm run packaging
           node tests/deployment.mjs
+      - name: Cache PR Rust dependencies and build outputs
+        if: github.event_name == 'pull_request' && fromJSON(needs.select.outputs.checks).rust
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.rustup/toolchains/1.96.0-x86_64-unknown-linux-gnu
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/debug
+          key: pr-rust-1.96-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}
       - name: Check Rust
+        if: fromJSON(needs.select.outputs.checks).rust
         run: |
           rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
           cargo +1.96.0 fmt --check
@@ -48,6 +86,7 @@ jobs:
           fi
           cargo +1.96.0 test --locked
       - name: Test session transactions against disposable PostgreSQL
+        if: fromJSON(needs.select.outputs.checks).rust
         env:
           TEST_DATABASE_URL: postgres://postgres:disposable@127.0.0.1:${{ job.services.session-db.ports['5432'] }}/postgres
           PUBLIC_ORIGIN: http://localhost:8080
@@ -57,24 +96,45 @@ jobs:
           AUTHROOK_MAIL_KEY: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA
           AUTHROOK_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
         run: cargo +1.96.0 test --locked -- --ignored
+      - name: Set up PR image builder
+        if: github.event_name == 'pull_request' && fromJSON(needs.select.outputs.checks).image
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build one cached image for PR rehearsals
+        if: github.event_name == 'pull_request' && fromJSON(needs.select.outputs.checks).image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          context: .
+          tags: authrook:local
+          load: true
+          cache-from: type=gha,scope=authrook-pr
+          cache-to: type=gha,scope=authrook-pr,mode=max,ignore-error=true
       - name: Exercise the container with PostgreSQL and Mailpit
+        if: fromJSON(needs.select.outputs.checks).smoke
         run: |
           node init.mjs
-          docker compose build auth
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then docker compose build auth; fi
           docker compose up --no-build --wait
           node init.mjs --pin-project
           TEST_SDK=1 node tests/smoke.mjs
       - name: Rehearse the packaged CLI, Studio, upgrade and rollback
+        if: fromJSON(needs.select.outputs.checks).cli
         run: node tests/cli.mjs
       - name: Test worker restarts and SMTP outcomes
+        if: fromJSON(needs.select.outputs.checks).mail
         run: node tests/mail/run.mjs
       - name: Rehearse production TLS, ingress and database grants
+        if: fromJSON(needs.select.outputs.checks).production
         run: node tests/production/run.mjs
       - name: Scan lockfiles, image and source and generate the component inventory
+        if: fromJSON(needs.select.outputs.checks).security
         run: npm run security
       - name: Exercise synthetic load, PostgreSQL promotion and isolated restore
+        if: github.event_name != 'pull_request'
         run: npm run qualify
       - name: Validate short qualification record
+        if: github.event_name != 'pull_request'
         run: npm run evidence
       - name: Export tested image and package archives
         if: startsWith(github.ref, 'refs/tags/v')
@@ -89,7 +149,7 @@ jobs:
           path: dist/
           retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         with:
           name: synthetic-evidence
           path: |

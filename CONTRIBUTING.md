@@ -9,6 +9,16 @@ Please discuss API or schema changes in an issue first. Follow [SECURITY.md](SEC
 
 For a repeatable Studio comparison, run `psql -X -f tests/studio-performance.sql` as the migration owner on a disposable PostgreSQL database after migrations. The script rolls back its synthetic rows. It compares the original data reads with the dashboard snapshot over ten measured iterations after warmup. It excludes authorization, transport and rendering.
 
+## Continuous integration
+
+Verify runs once per pull request update and cancels superseded runs on that PR. The required `test` check validates package contents and deployment profiles on every PR, including documentation changes. There is no separate push run. See [the selector](scripts/ci-checks.mjs) for the path rules.
+
+- Code changes add dependency auditing and the Node suite. Studio and Rust changes also build Studio. Rust checks include the disposable PostgreSQL tests.
+- Smoke, CLI upgrade and rollback, SMTP, production and security checks share a single image when selected. Changes to multiple areas combine their checks. Shared inputs such as migrations, lockfiles and unfamiliar paths trigger all PR checks.
+- Only weekly verification and Publish on the exact release tag run the complete suite, including synthetic load, promotion, restore and evidence validation. These runs do not restore PR caches. Prepare release still runs on main.
+
+Run `node --test tests/ci.test.mjs` and actionlint when changing CI selection. A new path should keep the broad fallback until its dependencies are covered.
+
 ## Session concurrency and key rotation tests
 
 The database tests run separately in CI. To run them locally, set `TEST_DATABASE_URL` to a disposable PostgreSQL 17 database. The suite runs migrations and leaves synthetic accounts in that database. It does not use `DATABASE_URL`. The rotation and headless migration suites need CREATEDB on the disposable test cluster. Each creates a randomly named database to exercise upgrades and removes it on successful completion.

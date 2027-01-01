@@ -10,7 +10,7 @@
     "samples": "node packages/cli/bin.js samples",
     "stop": "node packages/cli/bin.js stop",
     "studio:build": "tsc -p src/admin/dashboard && vite build --config vite.config.mjs",
-    "test": "tsx --tsconfig src/admin/dashboard/tsconfig.json --test tests/packages.test.mjs tests/studio.test.mjs tests/qualification.test.mjs tests/release.test.mjs tests/local.test.mjs tests/identity.test.mjs tests/terminal.test.mjs",
+    "test": "tsx --tsconfig src/admin/dashboard/tsconfig.json --test tests/ci.test.mjs tests/packages.test.mjs tests/studio.test.mjs tests/qualification.test.mjs tests/release.test.mjs tests/local.test.mjs tests/identity.test.mjs tests/terminal.test.mjs",
     "packaging": "node scripts/pack.mjs",
     "qualify": "node tests/qualification/run.mjs",
     "security": "node scripts/security.mjs",
