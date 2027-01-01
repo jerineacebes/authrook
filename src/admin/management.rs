@@ -14,6 +14,9 @@ pub(super) fn routes() -> Router<Arc<Admin>> {
         .route("/api/admin/sessions", get(sessions))
         .route("/api/admin/policy", get(policy).post(update_policy))
         .route("/api/admin/audit", get(history))
+        .route("/api/admin/dashboard", get(dashboard_summary))
+        .route("/api/admin/profiles/{id}", get(profile))
+        .route("/api/admin/profiles/search", post(profile_search))
         .route("/api/admin/overview", get(overview))
         .route("/api/admin/health", get(health))
         .route("/api/admin/mail", get(mail_status))
@@ -21,16 +24,20 @@ pub(super) fn routes() -> Router<Arc<Admin>> {
         .route("/api/admin/email/test", post(test_email))
 }
 
-async fn begin(admin: &Admin, h: &HeaderMap, access: Access) -> Result<Tx<'static>, Failure> {
+async fn begin(
+    admin: &Admin,
+    h: &HeaderMap,
+    access: Access,
+) -> Result<(Tx<'static>, Owner), Failure> {
     cookie(h)?;
     let mut tx = admin.db.begin().await?;
-    authorize(&mut tx, h, access).await?;
-    Ok(tx)
+    let owner = authorize(&mut tx, h, access).await?;
+    Ok((tx, owner))
 }
 
-async fn finish(tx: Tx<'_>, data: Value) -> ApiResult {
+async fn finish(tx: Tx<'_>, admin: &Admin, owner: Owner, data: Value) -> ApiResult {
     tx.commit().await?;
-    Ok(Json(json!({"data":data})))
+    Ok(Json(json!({"data":data,"session":owner.metadata(admin)})))
 }
 
 #[derive(Deserialize)]
@@ -67,7 +74,7 @@ async fn users(
     h: HeaderMap,
     q: Result<Query<Page>, QueryRejection>,
 ) -> ApiResult {
-    let mut tx = begin(&admin, &h, Access::Session).await?;
+    let (mut tx, owner) = begin(&admin, &h, Access::Session).await?;
     let Query(q) = q.map_err(|_| Failure::InvalidRequest)?;
     if q.user_id.is_some() {
         return Err(Failure::InvalidRequest);
@@ -78,7 +85,7 @@ async fn users(
         .bind(size)
         .fetch_all(&mut *tx)
         .await?;
-    finish(tx, page(rows, size)).await
+    finish(tx, &admin, owner, page(rows, size)).await
 }
 
 #[derive(Deserialize)]
@@ -92,14 +99,14 @@ async fn search(
     h: HeaderMap,
     Payload(input): Payload<Search>,
 ) -> ApiResult {
-    let mut tx = begin(&admin, &h, Access::Session).await?;
+    let (mut tx, owner) = begin(&admin, &h, Access::Session).await?;
     let email = crate::http::address(&input.email)?;
     let found = sqlx::query_scalar("select * from studio.users_page(null,1,null,$1)")
         .bind(email)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(Failure::NotFound)?;
-    finish(tx, found).await
+    finish(tx, &admin, owner, found).await
 }
 
 async fn detail(
@@ -107,14 +114,14 @@ async fn detail(
     h: HeaderMap,
     path: Result<Path<Uuid>, PathRejection>,
 ) -> ApiResult {
-    let mut tx = begin(&admin, &h, Access::Session).await?;
+    let (mut tx, owner) = begin(&admin, &h, Access::Session).await?;
     let Path(id) = path.map_err(|_| Failure::InvalidRequest)?;
     let found = sqlx::query_scalar("select * from studio.users_page(null,1,$1,null)")
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(Failure::NotFound)?;
-    finish(tx, found).await
+    finish(tx, &admin, owner, found).await
 }
 
 async fn sessions(
@@ -122,7 +129,7 @@ async fn sessions(
     h: HeaderMap,
     q: Result<Query<Page>, QueryRejection>,
 ) -> ApiResult {
-    let mut tx = begin(&admin, &h, Access::Session).await?;
+    let (mut tx, owner) = begin(&admin, &h, Access::Session).await?;
     let Query(q) = q.map_err(|_| Failure::InvalidRequest)?;
     let size = q.size()?;
     let rows = sqlx::query_scalar("select * from studio.sessions_page($1,$2,$3)")
@@ -131,7 +138,7 @@ async fn sessions(
         .bind(q.user_id)
         .fetch_all(&mut *tx)
         .await?;
-    finish(tx, page(rows, size)).await
+    finish(tx, &admin, owner, page(rows, size)).await
 }
 
 #[derive(Deserialize)]
@@ -148,7 +155,7 @@ async fn change(
     path: Result<Path<(Uuid, String)>, PathRejection>,
     Payload(body): Payload<Change>,
 ) -> ApiResult {
-    let mut tx = begin(&admin, &h, Access::Recent).await?;
+    let (mut tx, owner) = begin(&admin, &h, Access::Recent).await?;
     let Path((id, action)) = path.map_err(|_| Failure::InvalidRequest)?;
     let operation = match (action.as_str(), body.confirm, body.session_id) {
         ("disable", None, None) => "disable-user",
@@ -176,15 +183,21 @@ async fn change(
         Some(0) => None,
         Some(id) => Some(id.to_string()),
     };
-    finish(tx, json!({"changed":receipt.is_some(),"eventId":receipt})).await
+    finish(
+        tx,
+        &admin,
+        owner,
+        json!({"changed":receipt.is_some(),"eventId":receipt}),
+    )
+    .await
 }
 
 async fn policy(State(admin): State<Arc<Admin>>, h: HeaderMap) -> ApiResult {
-    let mut tx = begin(&admin, &h, Access::Session).await?;
+    let (mut tx, owner) = begin(&admin, &h, Access::Session).await?;
     let data = sqlx::query_scalar("select studio.view_policy()")
         .fetch_one(&mut *tx)
         .await?;
-    finish(tx, data).await
+    finish(tx, &admin, owner, data).await
 }
 
 #[derive(Deserialize)]
@@ -202,7 +215,7 @@ async fn update_policy(
     h: HeaderMap,
     Payload(input): Payload<Update>,
 ) -> ApiResult {
-    let mut tx = begin(&admin, &h, Access::Recent).await?;
+    let (mut tx, owner) = begin(&admin, &h, Access::Recent).await?;
     if input.revision <= 0
         || (input.registration_open.is_none()
             && input.password_min_chars.is_none()
@@ -226,7 +239,7 @@ async fn update_policy(
         .bind(input.login_limit)
         .fetch_one(&mut *tx)
         .await?;
-    finish(tx, result.ok_or(Failure::Conflict)?).await
+    finish(tx, &admin, owner, result.ok_or(Failure::Conflict)?).await
 }
 
 #[derive(Deserialize)]
@@ -246,7 +259,7 @@ async fn history(
     h: HeaderMap,
     q: Result<Query<AuditPage>, QueryRejection>,
 ) -> ApiResult {
-    let mut tx = begin(&admin, &h, Access::Session).await?;
+    let (mut tx, owner) = begin(&admin, &h, Access::Session).await?;
     let Query(q) = q.map_err(|_| Failure::InvalidRequest)?;
     if q.before.is_some_and(|n| n <= 0)
         || q.id.is_some_and(|n| n <= 0)
@@ -277,35 +290,101 @@ async fn history(
             .bind(q.hours)
             .fetch_all(&mut *tx)
             .await?;
-    finish(tx, page(rows, 50)).await
+    finish(tx, &admin, owner, page(rows, 50)).await
+}
+
+// One owner lock and a single statement snapshot for all dashboard panels.
+// Only send the fields rendered on this screen, never audit policy snapshots.
+pub(super) const DASHBOARD: &str = "select studio.dashboard()";
+
+async fn dashboard_summary(State(admin): State<Arc<Admin>>, h: HeaderMap) -> ApiResult {
+    let (mut tx, owner) = begin(&admin, &h, Access::Session).await?;
+    let data = sqlx::query_scalar(DASHBOARD).fetch_one(&mut *tx).await?;
+    finish(tx, &admin, owner, data).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProfilePage {
+    after: Option<Uuid>,
+}
+
+async fn profile(
+    State(admin): State<Arc<Admin>>,
+    h: HeaderMap,
+    path: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<ProfilePage>, QueryRejection>,
+) -> ApiResult {
+    let (tx, owner) = begin(&admin, &h, Access::Session).await?;
+    let Path(id) = path.map_err(|_| Failure::InvalidRequest)?;
+    let Query(q) = query.map_err(|_| Failure::InvalidRequest)?;
+    read_profile(tx, &admin, owner, Some(id), None, q.after).await
+}
+
+async fn profile_search(
+    State(admin): State<Arc<Admin>>,
+    h: HeaderMap,
+    Payload(input): Payload<Search>,
+) -> ApiResult {
+    let (tx, owner) = begin(&admin, &h, Access::Session).await?;
+    let email = crate::http::address(&input.email)?;
+    read_profile(tx, &admin, owner, None, Some(email), None).await
+}
+
+pub(super) const PROFILE: &str = "select u, array(
+        select s from studio.sessions_page($3,25,(u->>'id')::uuid) s
+    ) from studio.users_page(null,1,$1,$2) u";
+
+async fn read_profile(
+    mut tx: Tx<'_>,
+    admin: &Admin,
+    owner: Owner,
+    id: Option<Uuid>,
+    email: Option<String>,
+    after: Option<Uuid>,
+) -> ApiResult {
+    let (user, sessions): (Value, Vec<Value>) = sqlx::query_as(PROFILE)
+        .bind(id)
+        .bind(email)
+        .bind(after)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Failure::NotFound)?;
+    finish(
+        tx,
+        admin,
+        owner,
+        json!({"user":user, "sessions":page(sessions,25)}),
+    )
+    .await
 }
 
 async fn overview(State(admin): State<Arc<Admin>>, h: HeaderMap) -> ApiResult {
-    let mut tx = begin(&admin, &h, Access::Session).await?;
+    let (mut tx, owner) = begin(&admin, &h, Access::Session).await?;
     let data = sqlx::query_scalar("select studio.overview()")
         .fetch_one(&mut *tx)
         .await?;
-    finish(tx, data).await
+    finish(tx, &admin, owner, data).await
 }
 
 async fn health(State(admin): State<Arc<Admin>>, h: HeaderMap) -> ApiResult {
-    let mut tx = begin(&admin, &h, Access::Session).await?;
+    let (mut tx, owner) = begin(&admin, &h, Access::Session).await?;
     let data = sqlx::query_scalar("select studio.health()")
         .fetch_one(&mut *tx)
         .await?;
-    finish(tx, data).await
+    finish(tx, &admin, owner, data).await
 }
 
 async fn mail_status(State(admin): State<Arc<Admin>>, h: HeaderMap) -> ApiResult {
-    let mut tx = begin(&admin, &h, Access::Session).await?;
+    let (mut tx, owner) = begin(&admin, &h, Access::Session).await?;
     let data = sqlx::query_scalar("select studio.mail_report()")
         .fetch_one(&mut *tx)
         .await?;
-    finish(tx, data).await
+    finish(tx, &admin, owner, data).await
 }
 
 async fn email(State(admin): State<Arc<Admin>>, h: HeaderMap) -> ApiResult {
-    let mut tx = begin(&admin, &h, Access::Session).await?;
+    let (mut tx, owner) = begin(&admin, &h, Access::Session).await?;
     let mut data: Value = sqlx::query_scalar("select studio.email_settings()")
         .fetch_one(&mut *tx)
         .await?;
@@ -315,7 +394,7 @@ async fn email(State(admin): State<Arc<Admin>>, h: HeaderMap) -> ApiResult {
         .fetch_one(&mut *tx)
         .await?;
     data["mail"] = health["mail"].clone();
-    finish(tx, data).await
+    finish(tx, &admin, owner, data).await
 }
 
 #[derive(Deserialize)]
@@ -332,7 +411,7 @@ async fn save_email(
     h: HeaderMap,
     Payload(edit): Payload<EditEmail>,
 ) -> ApiResult {
-    let mut tx = begin(&admin, &h, Access::Recent).await?;
+    let (mut tx, owner) = begin(&admin, &h, Access::Recent).await?;
     let options = admin
         .pages
         .options(&edit.kind)
@@ -353,7 +432,13 @@ async fn save_email(
         .bind(edit.template.body)
         .fetch_one(&mut *tx)
         .await?;
-    finish(tx, json!({"revision":revision.ok_or(Failure::Conflict)?})).await
+    finish(
+        tx,
+        &admin,
+        owner,
+        json!({"revision":revision.ok_or(Failure::Conflict)?}),
+    )
+    .await
 }
 
 #[derive(Deserialize)]
@@ -368,7 +453,7 @@ async fn test_email(
     h: HeaderMap,
     Payload(input): Payload<TestEmail>,
 ) -> ApiResult {
-    let mut tx = begin(&admin, &h, Access::Recent).await?;
+    let (mut tx, owner) = begin(&admin, &h, Access::Recent).await?;
     if input.revision < 1 || admin.pages.options(&input.kind).is_err() {
         return Err(Failure::InvalidRequest);
     }
@@ -383,5 +468,5 @@ async fn test_email(
     if wait > 0 {
         return Err(Failure::RateLimited(wait));
     }
-    finish(tx, json!({"queued":true})).await
+    finish(tx, &admin, owner, json!({"queued":true})).await
 }

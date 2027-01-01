@@ -70,7 +70,7 @@ if(mode==='expired'){
   assert.equal((await call('/api/auth/me')).status,404);
   assert.equal((await call('/api/admin/login',{},'',app)).status,403);
   await api('me',undefined,appCookie,401);
-  for(const path of ['overview','users','sessions','policy','email','audit','health','mail']) {
+  for(const path of ['dashboard','overview','users','sessions','policy','email','audit','health','mail']) {
     await api(path,undefined,appCookie,401);
     assert.equal((await call('/api/admin/'+path,undefined,appCookie,app,app)).status,404);
   }
@@ -144,7 +144,12 @@ if(mode==='expired'){
 } else if(mode==='manage'){
   const cookie=readFileSync(0,'utf8');
   const get=async path=>(await api(path,undefined,cookie)).data;
+  const summary=await api('dashboard',undefined,cookie);
+  assert.equal(summary.session.role,'owner');
+  assert.ok(summary.data.audit.items.length<=4);
+  assert.deepEqual(Object.keys(summary.data.health).sort(),['alerts','backupAt','status']);
   const overview=await get('overview');
+  assert.equal(summary.data.overview.users,overview.users);
   assert.ok(overview.users>=2 && overview.sessions>=2 && overview.mfa>=1);
   assert.equal(overview.hours.length,24);
   assert.ok(overview.hours.some(hour=>hour.success>0));
@@ -159,6 +164,10 @@ if(mode==='expired'){
     await api(path,undefined,cookie,400);
   }
   const target=(await api('users/search',{email:'MANAGE@example.test'},cookie)).data;
+  const profile=await get('profiles/'+target.id);
+  assert.deepEqual(profile.user,target);
+  assert.ok(profile.sessions.items.every(s=>s.userId===target.id));
+  assert.deepEqual((await api('profiles/search',{email:target.email},cookie)).data,profile);
   assert.deepEqual(Object.keys(target).sort(),['createdAt','disabledAt','email','id','mfa','revision','verifiedAt']);
   assert.equal(target.mfa,false);
   const path='users/'+target.id;

@@ -13,7 +13,7 @@ grant execute on function studio.record_event(text), studio.users_page(uuid,inte
     studio.sessions_page(uuid,integer,uuid), studio.change_account(uuid,bigint,text,uuid),
     studio.change_policy(bigint,boolean,integer,integer,integer), studio.view_policy(),
     studio.filtered_history(bigint,bigint,text,text,text,uuid,integer),
-    studio.mail_report(), studio.health(), studio.overview() to authrook_admin;
+    studio.mail_report(), studio.health(), studio.overview(), studio.dashboard() to authrook_admin;
 grant select,update(phc,sealed,last_step,recovering,epoch) on studio.owner to authrook_admin;
 grant select,delete on studio.tickets to authrook_admin;
 grant select,insert,delete on studio.codes,studio.pending to authrook_admin;

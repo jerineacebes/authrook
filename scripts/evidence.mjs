@@ -47,7 +47,7 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const dirty=Boolean(command('git','status','--porcelain'));
   if(process.env.GITHUB_ACTIONS && (dirty || process.env.GITHUB_SHA!==commit)) throw Error('Unexpected source revision');
   const layers=JSON.parse(command('docker','image','inspect','--format','{{json .RootFS.Layers}}',image));
-  const record={commit,dirty,version,schema:12,layers,qualification,security,
+  const record={commit,dirty,version,schema:13,layers,qualification,security,
     scope:'Synthetic only. Independent security review and deployment approvals required.'};
   writeFileSync('dist/qualification.json',JSON.stringify(record,null,2)+'\n');
   copyFileSync('evidence/components.cdx.json','dist/components.cdx.json');

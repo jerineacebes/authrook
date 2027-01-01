@@ -16,7 +16,7 @@ ENV PATH=/usr/local/bin
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 LABEL org.opencontainers.image.source="https://github.com/jerineacebes/authrook"
 LABEL org.opencontainers.image.licenses="MIT OR Apache-2.0"
-LABEL io.authrook.cli="1" io.authrook.schema="12"
+LABEL io.authrook.cli="1" io.authrook.schema="13"
 COPY LICENSE-* /usr/share/doc/authrook/
 COPY --from=builder /authrook /usr/local/bin/authrook
 USER 65532:65532

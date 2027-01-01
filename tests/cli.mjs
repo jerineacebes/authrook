@@ -267,7 +267,7 @@ async function fresh() {
   await api('me',undefined,401,session.cookie);
   await admin('me',undefined,adminSession.cookie,401);
   await installation.check();
-  console.log('PASS schema 12 identity, spent recovery, revocation, pending MFA, custom mail and encrypted retry across upgrade');
+  console.log('PASS schema 13 identity, spent recovery, revocation, pending MFA, custom mail and encrypted retry across upgrade');
   await api('reset-password',{token:freshReset,password:randomUUID()});
   await assert.rejects(cli('rollback'),/No previous/);
   console.log('PASS blocked redirect, compatible upgrade, repeat deployment, retained reset link and rollback without session revival');

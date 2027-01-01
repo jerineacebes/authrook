@@ -2,16 +2,19 @@
 
 ## Rollout
 
-Drain the previous services. Apply migrations through [0012](../../migrations/0012_monitoring.sql) and rerun [grants.sql](grants.sql) using the [production procedure](README.md), including on Core-only installations. Schedule time for index creation on existing tables. Start the matching Core replicas and workers, check their reports, then optionally start [Studio](STUDIO.md). Keep its gateway private. Public ingress must return 404 for these routes.
+Drain the previous services. Apply migrations through [0013](../../migrations/0013_dashboard.sql) and rerun [grants.sql](grants.sql) using the [production procedure](README.md), including on Core-only installations. Schedule time for index creation on existing tables. Start the matching Core replicas and workers, check their reports, then optionally start [Studio](STUDIO.md). Keep its gateway private. Public ingress must return 404 for these routes.
 
 The Studio login has privileged access through restricted database functions. It cannot read application tables directly, issue operator tickets or decrypt Core mail or MFA secrets. Protect its database credentials as administrator credentials. The private listener checks the owner session under lock in the same transaction as each operation. A concurrent revocation or recovery serializes with it. Writes require a password and TOTP verification within five minutes.
 
 ## Private HTTP contract
 
-Use the [Studio session and origin rules](STUDIO.md) for every request below. Paths are relative to `/api/admin`. POST requires JSON and the exact Studio Origin. Successful responses wrap the result in `data`. Clear private state on 401. On 403 `recent_auth_required`, reauthenticate and review the action again. On 409, reload the record before deciding whether to try again. On a timeout or 503, check the current state and audit history before resubmitting. Never cache responses or log raw requests.
+Use the [Studio session and origin rules](STUDIO.md) for every request below. Paths are relative to `/api/admin`. POST requires JSON and the exact Studio Origin. Successful management responses wrap the result in `data` and include a sibling `session` object with the same fields as `GET /me`. Clear private state on 401. On 403 `recent_auth_required`, reauthenticate and review the action again. On 409, reload the record before deciding whether to try again. On a timeout or 503, check the current state and audit history before resubmitting. Never cache responses or log raw requests.
 
 | Request | Result |
 | --- | --- |
+| GET `/dashboard` | One snapshot with `overview`, health status, alerts and backup time in `health`, and up to four recent events in `audit.items`. |
+| GET `/profiles/{id}` | Returns `user` and the corresponding active `sessions` page together. Pass the exclusive session UUID cursor as `after`. Page size is 25. |
+| POST `/profiles/search` | Exact email lookup with JSON body `{"email":"user@example.test"}`. Returns the same profile and first session page. |
 | GET `/overview` | Counts of application users (including disabled accounts), unexpired sessions and confirmed MFA factors. Returns 24 hourly buckets with `at`, `success` and `denied`. |
 | GET `/users` | Page of users ordered by UUID. Fields are `id`, `email`, `createdAt`, `verifiedAt`, `disabledAt`, `revision` and `mfa` (confirmed factor). |
 | GET `/users/{id}` | One user or 404. |
@@ -26,7 +29,7 @@ Use the [Studio session and origin rules](STUDIO.md) for every request below. Pa
 | GET `/health` | Operational report described below. |
 | GET `/mail` | Aggregate queue, per-kind counters, relay evidence and mail alerts. |
 
-The dashboard counts recorded application `login` events as successful sign-ins and `login_failed`, `factor_failed` and `login_limited` as denials. The series covers the current partial UTC hour and 23 preceding hours, oldest first. Empty buckets contain zeros. Administrator sign-ins are excluded. Times are displayed in local time. Short audit retention can reduce historical counts. Overview totals, health and recent activity are separate reads and can change between requests.
+The dashboard counts recorded application `login` events as successful sign-ins and `login_failed`, `factor_failed` and `login_limited` as denials. The series covers the current partial UTC hour and 23 preceding hours, oldest first. Empty buckets contain zeros. Administrator sign-ins are excluded. Times are displayed in local time. Short audit retention can reduce historical counts. The dashboard uses one authorized transaction and one SQL statement for all three panels.
 
 Pages contain `items` and `next`. For users and sessions, `limit` defaults to 25 and accepts 1–50. Pass `next` as the exclusive UUID `after` on the next request. Preserve filters. For history, pass `next` as the exclusive decimal string `before`. Stop at null or an empty page. Pages reflect live data. Refresh the first page to pick up new activity.
 

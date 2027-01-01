@@ -73,9 +73,9 @@ test('third-party workflow steps and active Docker bases are immutable',()=>{
 });
 
 test('a transferred image must preserve the tested layers, execution settings and revision',()=>{
-  const record={layers:['layer'],schema:12,commit:'tested',dirty:false,qualification:fixture(true),security};
+  const record={layers:['layer'],schema:13,commit:'tested',dirty:false,qualification:fixture(true),security};
   const actual={Os:'linux',Architecture:'amd64',RootFS:{Layers:['layer']},Config:{
-    User:'65532:65532',Labels:{'io.authrook.schema':'12','io.authrook.cli':'1',
+    User:'65532:65532',Labels:{'io.authrook.schema':'13','io.authrook.cli':'1',
       'org.opencontainers.image.source':'https://github.com/jerineacebes/authrook'},
     Env:['PATH=/usr/local/bin'],Entrypoint:['authrook'],Cmd:['serve']
   }};

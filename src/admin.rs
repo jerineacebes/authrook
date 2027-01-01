@@ -517,13 +517,17 @@ async fn sign_in(admin: &Admin, input: Credentials, previous: Option<HeaderMap>)
     Ok(reply(&value, json!({"id":id,"role":"owner","recent":true})))
 }
 
+impl Owner {
+    fn metadata(&self, admin: &Admin) -> Value {
+        json!({"id":self.id,"role":"owner","recent":self.recent,"project":admin.project,"expiresIn":self.remaining})
+    }
+}
+
 async fn me(State(admin): State<Arc<Admin>>, h: HeaderMap) -> ApiResult {
     let mut tx = admin.db.begin().await?;
     let owner = authorize(&mut tx, &h, Access::Session).await?;
     tx.commit().await?;
-    Ok(Json(
-        json!({"data":{"id":owner.id,"role":"owner","recent":owner.recent,"project":admin.project,"expiresIn":owner.remaining}}),
-    ))
+    Ok(Json(json!({"data":owner.metadata(&admin)})))
 }
 
 async fn logout(State(admin): State<Arc<Admin>>, h: HeaderMap) -> Reply {

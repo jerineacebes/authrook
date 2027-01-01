@@ -76,7 +76,7 @@ export async function upgrade(settings,flags,preflight) {
     const hashes=Object.fromEntries(Object.entries(files).map(([name,value])=>[name,fingerprint(value)]));
     const checkpoint={snapshot,hashes,parent:previousCheckpoint(),project:c.COMPOSE_PROJECT_NAME,prior:old.AUTHROOK_IMAGE,priorId,
       target:c.AUTHROOK_IMAGE,schema,
-      compatible:!!priorId && compatible(priorId) && /^12\|[a-f0-9]+\|t$/m.test(schema) &&
+      compatible:!!priorId && compatible(priorId) && /^13\|[a-f0-9]+\|t$/m.test(schema) &&
         old.PUBLIC_ORIGIN===c.PUBLIC_ORIGIN && old.AUTHROOK_VERIFY_PATH===c.AUTHROOK_VERIFY_PATH &&
         old.AUTHROOK_RESET_PATH===c.AUTHROOK_RESET_PATH};
     previous.stop();

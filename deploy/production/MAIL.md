@@ -4,7 +4,7 @@
 
 1. Create the separate worker login through [bootstrap.sql](bootstrap.sql) and set an independent password for it.
 2. Provision `worker_url` for that login and `mail_key` with 32 independently generated random bytes encoded as unpadded base64url. Never reuse an MFA key. Give both API and worker the same mail keys and exact `PUBLIC_ORIGIN`. The origin is authenticated as part of the job. A mismatch invalidates jobs. Keep SMTP submission credentials on the worker alone. Restrict outbound mail to the approved relay.
-3. Follow the [deployment commands](README.md#deploy-and-verify) through migration 0012. Jobs encrypt the saved template and application path alongside the address and token. The worker authenticates the origin and keeps the original destination on retries. For later path changes, keep the previous page working until outstanding links expire (up to 15 minutes from issuance).
+3. Follow the [deployment commands](README.md#deploy-and-verify) through migration 0013. Jobs encrypt the saved template and application path alongside the address and token. The worker authenticates the origin and keeps the original destination on retries. For later path changes, keep the previous page working until outstanding links expire (up to 15 minutes from issuance).
 4. Verify both signup and password reset with a controlled mailbox. Check sender authorization, STARTTLS, SPF, DKIM, DMARC, inbox placement and provider bounce handling in staging. SMTP acceptance only confirms relay handoff. AuthRook has no bounce consumer.
 
 ## Security notifications

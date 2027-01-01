@@ -113,6 +113,28 @@ mod tests {
             let report: Value = sqlx::query_scalar("select studio.overview()")
                 .fetch_one(&mut *tx)
                 .await?;
+            let summary: Value = sqlx::query_scalar(management::DASHBOARD)
+                .fetch_one(&mut *tx)
+                .await?;
+            assert_eq!(summary["overview"], report);
+            assert_eq!(summary["audit"]["items"].as_array().unwrap().len(), 4);
+            assert_eq!(summary["health"].as_object().unwrap().len(), 3);
+            assert!(!summary.to_string().contains("private"));
+            let (user, sessions): (Value, Vec<Value>) = sqlx::query_as(management::PROFILE)
+                .bind(None::<Uuid>)
+                .bind("private@example.test")
+                .bind(None::<Uuid>)
+                .fetch_one(&mut *tx)
+                .await?;
+            assert_eq!(sessions.len(), 1);
+            assert_eq!(sessions[0]["userId"], user["id"]);
+            let (_, next): (Value, Vec<Value>) = sqlx::query_as(management::PROFILE)
+                .bind(Uuid::parse_str(user["id"].as_str().unwrap())?)
+                .bind(None::<String>)
+                .bind(Uuid::parse_str(sessions[0]["id"].as_str().unwrap())?)
+                .fetch_one(&mut *tx)
+                .await?;
+            assert!(next.is_empty());
             assert_eq!(report["users"], 1);
             assert_eq!(report["sessions"], 1);
             assert_eq!(report["mfa"], 0);
