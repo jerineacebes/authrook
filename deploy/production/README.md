@@ -99,7 +99,7 @@ The ingress uses a per-address POST rate of 15 per minute with a burst allowance
 
 ## Release compatibility and rollback
 
-Use the CLI, SDKs, Core, worker, deployment bundle and optional Studio from the same tested release. This revision uses schema 0013 and CLI compatibility level 1. The image labels `io.authrook.schema=13` and `io.authrook.cli=1` identify these contracts. Verify release provenance separately. Record the image digest, configuration revision, enabled services and successful SQLx versions and checksums before each rollout.
+Use the CLI, SDKs, Core, worker, deployment bundle and optional Studio from the same tested release. This revision uses schema 0014 and CLI compatibility level 1. The image labels `io.authrook.schema=14` and `io.authrook.cli=1` identify these contracts. Verify release provenance separately. Record the image digest, configuration revision, enabled services and successful SQLx versions and checksums before each rollout.
 
 1. If preflight fails, keep the previous deployment serving and correct the candidate. After a failed cutover, close both ingresses, drain requests and stop the API, workers and any Studio services. Preserve logs, the live database and current secret versions.
 2. Compare `SELECT version, success, checksum FROM public._sqlx_migrations ORDER BY version` as the migrator with the previous evidence. Permit an image rollback only when the schema and checksums are unchanged and the previous release can read all current factor versions, encrypted jobs, administrator state and application paths. Otherwise deploy a compatible forward fix. Never start a pre-cutover issuer or worker after the headless migration.

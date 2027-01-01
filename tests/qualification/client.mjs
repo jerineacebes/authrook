@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { totp } from './totp.mjs';
+import { createAuth } from './server.mjs';
 import { Samples } from './metrics.mjs';
 
 const [mode,...args]=process.argv.slice(2);
@@ -65,9 +66,54 @@ if(mode==='seed') {
   const {cookie}=await admin('login',{password,code:totp(secret)});
   state.owner={cookie,password,secret,id:(await admin('me',undefined,cookie)).data.id};
   save();
+} else if(mode==='headless') {
+  const set=async mfa_mode=>{
+    const {revision}= (await admin('policy',undefined,state.owner.cookie)).data;
+    await admin('policy',{revision,mfa_mode},state.owner.cookie);
+  };
+  const sample=pool.slice(0,12);
+  const times={passwordOnly:new Samples(),combined:new Samples(),twoStep:new Samples(),
+    confirmation:new Samples(),coreRead:new Samples(),serverRead:new Samples()};
+  const server=createAuth({url:'http://core:8080',secure:false});
+  await set('disabled');
+  let weak;
+  for(const who of sample) {
+    const start=performance.now();
+    const login=await api('login',credentials(who));
+    times.passwordOnly.add(performance.now()-start,true);
+    requireResult(login.cookie && login.data.user.mfa===false,'Expected password-only session');
+    weak=login.cookie;
+  }
+  await set('optional');
+  await api('me',undefined,weak,'peer',401);
+  await set('disabled');
+  await api('me',undefined,weak,'core',401);
+  await set('required');
+  await session(known,'peer');
+  for(const who of sample) {
+    let start=performance.now();
+    const one=await api('login',credentials(who,who.codes[6]));
+    times.combined.add(performance.now()-start,true);
+    requireResult(one.data.user.id===who.id && one.data.user.mfa,'Missing signed-in identity');
+    start=performance.now();
+    await session(who,'core');
+    times.coreRead.add(performance.now()-start,true);
+    start=performance.now();
+    const user=await server.getUser({headers:{cookie:who.cookie}});
+    times.serverRead.add(performance.now()-start,true);
+    requireResult(user?.id===who.id && user.mfa,'Server SDK lost identity');
+    start=performance.now();
+    const {data:{challenge:token}}=await api('login',credentials(who));
+    const factor=performance.now();
+    const two=await api('login/confirm',{token,code:who.codes[7]},'','peer');
+    times.confirmation.add(performance.now()-factor,true);
+    times.twoStep.add(performance.now()-start,true);
+    requireResult(two.data.user.id===who.id && two.data.user.mfa,'Challenge crossed identities');
+  }
+  console.log(JSON.stringify(times));
 } else if(mode==='load') {
   const [seconds,rate,interval]=args.map(Number);
-  const metrics={session:new Samples(),password:new Samples(),factor:new Samples(),reset:new Samples()};
+  const metrics={endToEnd:new Samples(),session:new Samples(),password:new Samples(),factor:new Samples(),reset:new Samples()};
   const pending=new Set();
   let missed=0, logins=0, requests=0;
   async function measure(kind,work) {
@@ -94,20 +140,22 @@ if(mode==='seed') {
       const host=(state.cursor??0)%2?'core':'peer';
       const who=pool[(state.cursor??0)%pool.length];
       state.cursor=(state.cursor??0)+1;
-      submit(async()=>{
+      submit(()=>measure('endToEnd',async()=>{
+        let token;
         await measure('password',async()=>{
           const login=await api('login',credentials(who),undefined,host);
-          requireResult(login.data.mfa && !login.cookie,'Expected challenge');
+          token=login.data.challenge;
+          requireResult(token && login.data.mfa && !login.cookie,'Expected challenge');
         });
         await measure('factor',async()=>{
           const code=who.started?totp(who.secret):who.codes[0];
-          const login=await api('login',credentials(who,code),undefined,host);
+          const login=await api('login/confirm',{token,code},undefined,host);
           requireResult(login.cookie && login.data.signedIn,'Expected session');
           who.started=true;
           who.cookie=login.cookie;
           logins++;
         });
-      });
+      }));
     }
     if(i%(2*interval*rate)===0) {
       const host=(state.reset??0)%2?'core':'peer';

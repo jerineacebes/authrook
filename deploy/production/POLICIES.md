@@ -4,9 +4,19 @@ One PostgreSQL policy applies to all Core replicas for a deployment. Use the [re
 
 ## Upgrade
 
-1. Drain every old API replica before switching. Keep traffic closed while applying [migration 0007](../../migrations/0007_policies.sql) and [production grants](grants.sql) using the [deployment steps](README.md). The earlier API does not enforce these settings and writes audit events directly. Install the PR 8 operator role first if needed.
+1. Drain every old API replica before switching. Keep traffic closed while applying migrations through [0014](../../migrations/0014_headless.sql) and [production grants](grants.sql) using the [deployment steps](README.md). The earlier API does not enforce these settings and writes audit events directly. Install the PR 8 operator role first if needed.
 2. Deploy the matching API, check readiness and read the policy. Choose whether to keep signup open **before** admitting traffic. Defaults preserve existing registration, session and rate-limit behavior. Existing sign-ins are independent of new-password rules.
-3. Verify the public response, test an allowed login and a rejected password with synthetic accounts, then inspect history. Keep private operator credentials, mail settings, keys, deployment origin and proxy configuration outside policy. MFA remains mandatory.
+3. Verify the public response, test an allowed login and a rejected password with synthetic accounts, then inspect history. Keep private operator credentials, mail settings, keys, deployment origin and proxy configuration outside policy. Studio owner MFA remains mandatory.
+
+## Application MFA
+
+Choose the mode in private Studio with recent owner MFA. The operator can inspect mfa_mode. Changes use the same revision and audit transaction as other settings. All changes between modes cancel pending login challenges, setup grants and enrollment links.
+
+- Required is the default. Existing employees without a factor request a dedicated enrollment email and verify their current password. Switching to Required permanently revokes password-only sessions.
+- Optional permits password sign-in until enrollment. Enrolled users must complete MFA. Switching from Disabled revokes their password-only sessions.
+- Disabled skips MFA even for enrolled accounts and retains their factors. Replacement and recovery-code generation are unavailable. Re-enabling protection requires access to retained factors or recovery codes.
+
+Back up the database and keys separately before draining old replicas. Upgrade Core, worker, Studio, CLI and SDKs as a unit. Older SDKs reject the new identity and challenge responses. Test application permission checks with both session types. Block incompatible image rollback. If migration fails, keep ingress closed, repair forward or restore the matching backup and binaries in isolation. Invalidate sessions, login challenges, pending grants, recovery codes, links and queued mail and reconcile revocations before reopening traffic.
 
 ## Manage settings
 
@@ -16,10 +26,11 @@ docker compose -p myapp-auth -f deploy/production/compose.yaml run --rm --no-dep
 
 | Setting | Default | Accepted values and effect |
 | --- | --- | --- |
+| `mfa_mode` | required | Change through Studio. Optional protects enrolled accounts. Disabled pauses enforcement for everyone. |
 | `registration_open` | `true` | `true` or `false`. Closing cancels all unconsumed signup links and linked outbox jobs in the edit transaction. It blocks new verification and issuance. The generic signup acknowledgment is unchanged. |
 | `password_min_chars` | 15 | 15–64 Unicode scalar values. Applies to signup and reset at redemption. The 512 UTF-8 byte ceiling is fixed. |
 | `session_seconds` | 7200 | 300–7200. New session expiry and cookie Max-Age use the same setting, including first enrollment. Use [revocation](ACCOUNTS.md) to end existing sessions early. |
-| `login_limit` | 12 | 4–12 login requests per normalized email per ten-minute window, including successful requests and both MFA steps. Applies at admission. Changing the limit preserves the current counters. Proxy and aggregate limits remain independent. |
+| `login_limit` | 12 | 4–12 login requests per normalized email per ten-minute window, including successful password submissions. Separate MFA confirmation has a five-attempt limit per challenge. Applies at admission. Changing the limit preserves the current counters. Proxy and aggregate limits remain independent. |
 
 Use the returned revision as the first argument to `policy-set`. Supply only fields you intend to change. For example, on a fresh installation at revision 1, the following command closes registration and shortens new sessions to 30 minutes.
 

@@ -311,7 +311,8 @@ impl Job {
                 serde_json::from_slice(plain)?;
             ensure!(authrook::digest(&token) == self.digest, "Invalid link");
             pages::validate_path(&path)?;
-            let link = format!("{origin}{path}#{token}");
+            let prefix = if self.kind == "enroll" { "enroll." } else { "" };
+            let link = format!("{origin}{path}#{prefix}{token}");
             let body = template.render(&link)?;
             (email, template.subject, body)
         };

@@ -30,6 +30,7 @@ grant select(id,email,verified_at,disabled_at,auth_epoch), insert(email,verified
 grant insert on auth.identities to authrook_runtime;
 grant select(user_id,phc), insert(user_id,phc), update(phc,changed_at)
     on auth.passwords to authrook_runtime;
+grant select, insert, delete on auth.login_challenges to authrook_runtime;
 grant select, insert(token,user_id,expires,mfa), delete on auth.sessions to authrook_runtime;
 grant select, insert(digest,email,purpose), delete on auth.links to authrook_runtime;
 grant select, insert, update(last_step), delete on auth.factors to authrook_runtime;
@@ -69,7 +70,7 @@ grant execute on function studio.email_settings(),studio.save_email(text,bigint,
     studio.request_test(text,bigint) to authrook_admin;
 grant execute on function studio.record_event(text), studio.users_page(uuid,integer,uuid,text),
     studio.sessions_page(uuid,integer,uuid), studio.change_account(uuid,bigint,text,uuid),
-    studio.change_policy(bigint,boolean,integer,integer,integer), studio.view_policy(),
+    studio.change_policy(bigint,boolean,integer,integer,integer,text), studio.view_policy(),
     studio.filtered_history(bigint,bigint,text,text,text,uuid,integer),
     studio.mail_report(), studio.health(), studio.overview(), studio.dashboard() to authrook_admin;
 grant select,update(phc,sealed,last_step,recovering,epoch) on studio.owner to authrook_admin;

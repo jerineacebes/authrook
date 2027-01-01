@@ -97,6 +97,9 @@ async fn exercise(db: &PgPool) -> Result<()> {
     sqlx::raw_sql(include_str!("../migrations/0007_policies.sql"))
         .execute(db)
         .await?;
+    for migration in sqlx::migrate!().iter().filter(|m| m.version > 7) {
+        sqlx::raw_sql(&migration.sql).execute(db).await?;
+    }
     let remaining:bool=sqlx::query_scalar("select not exists(select from auth.links)
         and not exists(select from auth.mfa_grants)
         and not exists(select from auth.mail_outbox where kind<>'security')

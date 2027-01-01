@@ -1,4 +1,4 @@
-export interface User { id: string; email: string; mfa: true }
+export interface User { id: string; email: string; mfa: boolean }
 export interface Incoming { headers: { cookie?: string } | Headers }
 export class AuthUnavailable extends Error {
   readonly status: 503;

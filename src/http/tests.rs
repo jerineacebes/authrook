@@ -583,13 +583,55 @@ async fn legacy_hash_upgrades_only_after_mfa_and_cannot_overwrite_reset() -> any
             }),
         )
     };
-    assert!(attempt(String::new()).await.is_ok());
+    let challenge = |response: Response| async move {
+        let bytes = axum::body::to_bytes(response.into_body(), 2048)
+            .await
+            .unwrap();
+        let json: Value = serde_json::from_slice(&bytes).unwrap();
+        json["data"]["challenge"].as_str().unwrap().to_owned()
+    };
+    let confirm = |token: String, code: String| {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::ORIGIN, config().origin.parse().unwrap());
+        confirm_login(
+            State(db.clone()),
+            headers,
+            Payload(Input {
+                email: String::new(),
+                password: String::new(),
+                token,
+                code,
+            }),
+        )
+    };
+    let expired = challenge(attempt(String::new()).await.unwrap()).await;
+    sqlx::query("update auth.login_challenges set expires=now() where digest=$1")
+        .bind(identity::digest(&expired))
+        .execute(&db)
+        .await?;
+    assert!(matches!(
+        confirm(expired, codes[0].clone()).await,
+        Err(Failure::InvalidCredentials)
+    ));
+    let handle = challenge(attempt(String::new()).await.unwrap()).await;
+    assert!(matches!(
+        confirm(handle.clone(), identity::token()).await,
+        Err(Failure::InvalidCredentials)
+    ));
     assert!(matches!(
         attempt(identity::token()).await,
         Err(Failure::InvalidCredentials)
     ));
     assert_eq!(current().await?, legacy);
-    assert!(attempt(codes[0].clone()).await.is_ok());
+    let (first, second) = tokio::join!(
+        confirm(handle.clone(), codes[0].clone()),
+        confirm(handle.clone(), codes[1].clone())
+    );
+    assert_ne!(first.is_ok(), second.is_ok());
+    assert!(matches!(
+        confirm(handle, codes[2].clone()).await,
+        Err(Failure::InvalidCredentials)
+    ));
     assert!(current().await?.contains("m=19456,t=2,p=1"));
     let upgrades = || {
         sqlx::query_scalar::<_, i64>(
@@ -605,6 +647,7 @@ async fn legacy_hash_upgrades_only_after_mfa_and_cannot_overwrite_reset() -> any
         .bind(legacy)
         .execute(&db)
         .await?;
+    let stale_challenge = challenge(attempt(String::new()).await.unwrap()).await;
     let stale = identity::verify_password(&db, email.clone(), password.into())
         .await?
         .unwrap();
@@ -618,6 +661,11 @@ async fn legacy_hash_upgrades_only_after_mfa_and_cannot_overwrite_reset() -> any
     tx.commit().await?;
     let mut tx = db.begin().await?;
     assert!(identity::upgrade_password(&mut tx, &stale).await.is_err());
+    assert!(
+        identity::consume_challenge(&mut tx, &stale_challenge)
+            .await?
+            .is_none()
+    );
     tx.rollback().await?;
     assert!(
         identity::verify_password(&db, email, replacement)

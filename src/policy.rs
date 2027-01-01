@@ -1,6 +1,7 @@
 use super::*;
 
 pub struct Policy {
+    pub mfa_mode: String,
     pub registration_open: bool,
     pub password_min_chars: i32,
     pub session_seconds: i32,
@@ -10,10 +11,11 @@ pub struct Policy {
 // When called inside a transaction, the shared lock lasts through commit.
 // Admission checks outside a transaction are only a preflight for password writes.
 pub async fn policy(db: impl sqlx::PgExecutor<'_>) -> Result<Policy> {
-    let (registration_open,password_min_chars,session_seconds,login_limit) =
-        sqlx::query_as("select registration_open,password_min_chars,session_seconds,login_limit from auth.read_policy()")
+    let (mfa_mode,registration_open,password_min_chars,session_seconds,login_limit) =
+        sqlx::query_as("select mfa_mode,registration_open,password_min_chars,session_seconds,login_limit from auth.read_policy()")
         .fetch_one(db).await?;
     Ok(Policy {
+        mfa_mode,
         registration_open,
         password_min_chars,
         session_seconds,
@@ -211,6 +213,38 @@ mod tests {
             .await?;
         assert_eq!(rest.len(), 5);
         assert_eq!(rest[0]["id"], (cursor - 1).to_string());
+
+        // The policy writer must see password-only sessions committed while it waited.
+        let set_mode = |mode: &'static str| {
+            sqlx::query(
+                "select auth.apply_policy((select revision from auth.policy),
+                 null,null,null,null,null,$1)",
+            )
+            .bind(mode)
+            .execute(db)
+        };
+        set_mode("disabled").await?;
+        let mut login = db.begin().await?;
+        assert_eq!(policy(&mut *login).await?.mfa_mode, "disabled");
+        let user:Uuid=sqlx::query_scalar("insert into auth.users(email,verified_at) values('race@example.test',now()) returning id")
+            .fetch_one(&mut *login).await?;
+        session(&mut login, user, false, 300).await?;
+        session(&mut login, user, true, 300).await?;
+        let mut update = Box::pin(set_mode("required"));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), &mut update)
+                .await
+                .is_err()
+        );
+        login.commit().await?;
+        update.await?;
+        set_mode("disabled").await?;
+        let remaining: Vec<bool> =
+            sqlx::query_scalar("select mfa from auth.sessions where user_id=$1")
+                .bind(user)
+                .fetch_all(db)
+                .await?;
+        assert_eq!(remaining, vec![true]);
         Ok(())
     }
 }

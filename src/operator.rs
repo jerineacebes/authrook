@@ -72,7 +72,7 @@ impl Patch {
 
 pub async fn show(db: &Db) -> Result<()> {
     let settings: Value = sqlx::query_scalar(
-        "select to_jsonb(p) from (select revision,registration_open,
+        "select to_jsonb(p) from (select revision,mfa_mode,registration_open,
         password_min_chars,session_seconds,login_limit from auth.read_policy()) p",
     )
     .fetch_one(db)

@@ -209,12 +209,12 @@ try {
       await new Promise(resolve=>setTimeout(resolve,250));
     }
     const operatorJob = (...args) => JSON.parse(run('run','--rm','--no-deps','operator',...args));
-    const defaults = {revision:1,registration_open:true,password_min_chars:15,session_seconds:7200,login_limit:12};
+    const defaults = {revision:1,mfa_mode:'required',registration_open:true,password_min_chars:15,session_seconds:7200,login_limit:12};
     assert.deepEqual(operatorJob('policy-show'),defaults);
     fixture('verify','pending@example.test');
     const closed = operatorJob('policy-set','1','registration_open=false','password_min_chars=22',
       'session_seconds=900','login_limit=4');
-    assert.deepEqual(closed,{revision:2,registration_open:false,password_min_chars:22,session_seconds:900,login_limit:4});
+    assert.deepEqual(closed,{revision:2,mfa_mode:'required',registration_open:false,password_min_chars:22,session_seconds:900,login_limit:4});
     docker([...compose,'run','--rm','--no-deps','operator','policy-set','1','registration_open=true'],undefined,/Stale revision/);
     assert.deepEqual(operatorJob('policy-show'),closed);
     assert.equal(sql("select count(*) from auth.mail_outbox where kind<>'security'"),'0');

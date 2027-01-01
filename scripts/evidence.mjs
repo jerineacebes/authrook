@@ -18,6 +18,11 @@ export function verifyEvidence(run,security,image,full=false) {
   if(!['short','full'].includes(run.profile) || (full && run.profile!=='full'))
     throw Error('Full qualification required');
   const schedule=phases(run.profile==='full',run.phases[0]?.rate);
+  const paths=['passwordOnly','combined','twoStep','confirmation','coreRead','serverRead'];
+  if(!paths.every(name=>{
+    const sample=run.loginPaths?.[name];
+    return sample?.requests===12 && sample.errors===0 && sample.p95>0 && sample.p95<15001;
+  })) throw Error('Incomplete login path measurements');
   let messages=0;
   if(run.phases.length!==3 || !schedule.every(({name,seconds,rate,loginInterval},i)=>{
     const p=run.phases[i];
@@ -25,6 +30,7 @@ export function verifyEvidence(run,security,image,full=false) {
     messages+=resets;
     return p.name===name && p.seconds===seconds && p.rate===rate && p.loginInterval===loginInterval &&
       p.session.requests===seconds*rate && p.password.requests===logins && p.factor.requests===logins &&
+      p.endToEnd?.requests===logins && p.endToEnd.errors===0 && p.endToEnd.p95>0 &&
       p.reset.requests===resets && p.logins===logins && p.requests===resets &&
       p.samples>0 && [p.maxContainerMiB,p.maxContainerCpuPercent,p.maxCorePoolWaitMs].every(n=>Number.isFinite(n) && n>=0) &&
       meetsTargets(p);
@@ -47,7 +53,7 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const dirty=Boolean(command('git','status','--porcelain'));
   if(process.env.GITHUB_ACTIONS && (dirty || process.env.GITHUB_SHA!==commit)) throw Error('Unexpected source revision');
   const layers=JSON.parse(command('docker','image','inspect','--format','{{json .RootFS.Layers}}',image));
-  const record={commit,dirty,version,schema:13,layers,qualification,security,
+  const record={commit,dirty,version,schema:14,layers,qualification,security,
     scope:'Synthetic only. Independent security review and deployment approvals required.'};
   writeFileSync('dist/qualification.json',JSON.stringify(record,null,2)+'\n');
   copyFileSync('evidence/components.cdx.json','dist/components.cdx.json');

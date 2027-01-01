@@ -46,6 +46,13 @@ pub async fn read(
     pages: &pages::Pages,
     kind: &str,
 ) -> Result<(String, Template)> {
+    if kind == "enroll" {
+        let template = Template {
+            subject: "Set up your authenticator".into(),
+            body: "Use your existing password to set up an authenticator.\n{{link}}\nIgnore this email if you did not request setup.".into(),
+        };
+        return Ok((pages.path("signup")?.to_owned(), template));
+    }
     let (path, subject, body): (String, String, String) =
         sqlx::query_as("select path,subject,body from auth.email_settings where kind=$1")
             .bind(kind)

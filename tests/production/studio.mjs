@@ -204,6 +204,11 @@ if(mode==='expired'){
   const current=await get('policy');
   assert.equal(current.session_seconds,600);
   await api('policy',{revision:current.revision,session_seconds:policy.session_seconds},cookie);
+  for (const mode of ['disabled','optional','required']) {
+    const {revision}=await get('policy');
+    await api('policy',{revision,mfa_mode:mode},cookie);
+    assert.equal((await get('policy')).mfa_mode,mode);
+  }
   const health=await get('health');
   assert.equal(health.database,'reachable');
   assert.ok(health.coreLastSeen && health.mail.workerLastSeen);

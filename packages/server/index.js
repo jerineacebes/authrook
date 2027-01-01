@@ -34,8 +34,8 @@ export function createAuth({ url, secure = true, timeoutMs = 3000, fetch: send =
       if (response.status === 200) {
         const { data } = await response.json();
         if (typeof data?.id === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(data.id)
-            && typeof data.email === 'string' && data.email.trim() && data.mfa === true) {
-          return { id: data.id, email: data.email, mfa: true };
+            && typeof data.email === 'string' && data.email.trim() && typeof data.mfa === 'boolean') {
+          return { id: data.id, email: data.email, mfa: data.mfa };
         }
       }
     } catch {

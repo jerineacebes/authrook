@@ -2,7 +2,7 @@ import {date, badge, icon} from './views';
 import type {Read} from './accounts';
 import type {ReactNode} from 'react';
 
-type Policy = {revision:number; registration_open:boolean;password_min_chars:number;login_limit:number;session_seconds:number};
+type Policy = {mfa_mode:string;revision:number; registration_open:boolean;password_min_chars:number;login_limit:number;session_seconds:number};
 type Kind = 'signup'|'reset';
 type Email = {
   delivery:{workerOnline:boolean;lastAttempt?:string;recent:boolean;lastResult:string;testEnabled:boolean;
@@ -17,7 +17,7 @@ type Edit = {path:string;payload:{revision:number};title:string;summary:ReactNod
 
 const controls = [
   ['password_min_chars','Minimum password length',15,64,'characters','Enforced when setting or resetting a password. The maximum is 512 UTF-8 bytes.'],
-  ['login_limit','Sign-in limit',4,12,'requests','Per email every ten minutes. Successful requests and both MFA steps count.'],
+  ['login_limit','Sign-in limit',4,12,'requests','Per email every ten minutes. Each password submission counts. MFA confirmation has a separate five-attempt limit.'],
   ['session_seconds','Session lifetime',300,7200,'seconds','Applies to new application sessions. Existing sessions keep their expiry.']
 ] as const;
 const names={signup:'Email verification',reset:'Password reset'};
@@ -29,6 +29,10 @@ function policy(p:Policy,recent:boolean) {
   return <form className="panel settings" id="policy" method="post">
     <div className="panel-head"><h2>Authentication policy</h2><span>Revision {p.revision}</span></div>
     <fieldset disabled={!recent}>
+    <label className="rule"><span>Application MFA<small>Optional still protects enrolled users. Tightening this setting ends affected password-only sessions immediately. Studio always requires MFA.</small></span>
+      <select name="mfa_mode" defaultValue={p.mfa_mode ?? 'required'}>
+        <option value="required">Required</option><option value="optional">Optional</option><option value="disabled">Disabled</option>
+      </select></label>
     <label className="rule"><span>Allow registration<small>Closing registration cancels outstanding signup links. Existing users can still sign in and recover access.</small></span>
       <input type="checkbox" name="registration_open" role="switch" defaultChecked={p.registration_open}/></label>
     {controls.map(([key,title,min,max,unit,hint])=><label key={key} className="rule">
@@ -90,6 +94,11 @@ export function render(data:Settings,recent:boolean) {
 function diff(p:Policy,fields:HTMLFormControlsCollection):Edit {
   const payload:Partial<Policy> & {revision:number}={revision:p.revision};
   const changes=[];
+  const mode=(fields.namedItem('mfa_mode') as HTMLSelectElement)?.value;
+  if(mode && mode!==(p.mfa_mode ?? 'required')){
+    payload.mfa_mode=mode;
+    changes.push(mode==='disabled'?'Disable MFA for everyone, including enrolled users. Saved factors will remain available when MFA resumes.':'Set application MFA to '+mode+'. Affected password-only sessions will end immediately.');
+  }
   const open=(fields.namedItem('registration_open') as HTMLInputElement).checked;
   if(open!==p.registration_open) {
     payload.registration_open=open;

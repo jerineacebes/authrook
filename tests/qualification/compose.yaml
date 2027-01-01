@@ -47,6 +47,7 @@ services:
     tmpfs: [/tmp]
     volumes:
       - ./client.mjs:/client.mjs:ro
+      - ../../packages/server/index.js:/server.mjs:ro
       - ./metrics.mjs:/metrics.mjs:ro
       - ../../packages/cli/totp.js:/totp.mjs:ro
   admin:

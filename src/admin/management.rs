@@ -203,6 +203,7 @@ async fn policy(State(admin): State<Arc<Admin>>, h: HeaderMap) -> ApiResult {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Update {
+    mfa_mode: Option<String>,
     revision: i64,
     registration_open: Option<bool>,
     password_min_chars: Option<i32>,
@@ -217,7 +218,12 @@ async fn update_policy(
 ) -> ApiResult {
     let (mut tx, owner) = begin(&admin, &h, Access::Recent).await?;
     if input.revision <= 0
-        || (input.registration_open.is_none()
+        || input
+            .mfa_mode
+            .as_deref()
+            .is_some_and(|s| !matches!(s, "disabled" | "optional" | "required"))
+        || (input.mfa_mode.is_none()
+            && input.registration_open.is_none()
             && input.password_min_chars.is_none()
             && input.session_seconds.is_none()
             && input.login_limit.is_none())
@@ -231,14 +237,16 @@ async fn update_policy(
     {
         return Err(Failure::InvalidRequest);
     }
-    let result: Option<Value> = sqlx::query_scalar("select studio.change_policy($1,$2,$3,$4,$5)")
-        .bind(input.revision)
-        .bind(input.registration_open)
-        .bind(input.password_min_chars)
-        .bind(input.session_seconds)
-        .bind(input.login_limit)
-        .fetch_one(&mut *tx)
-        .await?;
+    let result: Option<Value> =
+        sqlx::query_scalar("select studio.change_policy($1,$2,$3,$4,$5,$6)")
+            .bind(input.revision)
+            .bind(input.registration_open)
+            .bind(input.password_min_chars)
+            .bind(input.session_seconds)
+            .bind(input.login_limit)
+            .bind(input.mfa_mode)
+            .fetch_one(&mut *tx)
+            .await?;
     finish(tx, &admin, owner, result.ok_or(Failure::Conflict)?).await
 }
 

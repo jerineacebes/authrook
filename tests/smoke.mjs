@@ -201,16 +201,16 @@ if (process.env.TEST_SDK === '1') {
     return response;
   }});
   await client.signUp({email});
-  const interrupted = (await client.verify({token:await link('verify',email),password})).enrollment;
+  const interrupted = (await api('verify',{token:await link('verify',email),password})).data.enrollment;
   await client.requestPasswordReset({email});
   const reset = await client.resetPassword({token:await link('reset-password',email),password});
-  const {grant,secret}=reset.enrollment;
-  assert.ok(grant!==interrupted.grant && secret!==interrupted.secret);
+  const {secret}=reset.enrollment;
+  assert.ok(secret!==interrupted.secret);
   const rejected = e=>e.status===401;
-  await assert.rejects(client.confirmEnrollment({grant:interrupted.grant,code:totp(interrupted.secret)}),rejected);
+  await api('mfa/confirm',{grant:interrupted.grant,code:totp(interrupted.secret)},'',401);
   for(let i=0;i<7;i++) await api('mfa/confirm',{grant:interrupted.grant,code:'invalid'},'',401);
   await api('mfa/confirm',{grant:interrupted.grant,code:'invalid'},'',429);
-  const results=await Promise.allSettled([1,2].map(()=>client.confirmEnrollment({grant,code:totp(secret)})));
+  const results=await Promise.allSettled([1,2].map(()=>client.confirmEnrollment({code:totp(secret)})));
   const success=results.filter(r=>r.status==='fulfilled');
   assert.equal(success.length,1);
   assert.equal(results.find(r=>r.status==='rejected').reason.status,401);
@@ -220,18 +220,26 @@ if (process.env.TEST_SDK === '1') {
   await assert.rejects(client.beginReplacement({password:'wrong',code:codes[0]}),rejected);
   await assert.rejects(client.regenerateRecoveryCodes({password,code:codes[0]}),rejected);
   // The rejected regeneration must not spend the recovery code.
-  const lost=await client.beginReplacement({password,code:codes[0]});
+  const lost=(await api('mfa/replace',{password,code:codes[0]},cookie)).data;
   await client.signOut();
   await client.signIn({email,password,code:codes[1]});
-  await assert.rejects(client.confirmReplacement({grant:lost.grant,code:totp(lost.secret)}),rejected);
+  await api('mfa/replace/confirm',{grant:lost.grant,code:totp(lost.secret)},cookie,401);
   const initiator=cookie;
-  const change=await client.beginReplacement({password,code:codes[2]});
+  const change=(await api('mfa/replace',{password,code:codes[2]},cookie)).data;
   const confirm={grant:change.grant,code:totp(change.secret)};
-  await assert.rejects(client.confirmEnrollment(confirm),rejected);
-  await assert.rejects(client.confirmReplacement({...confirm,code:'invalid'}),rejected);
+  await api('mfa/confirm',confirm,cookie,401);
+  await api('mfa/replace/confirm',{...confirm,code:'invalid'},cookie,401);
   const other=await api('login',{email,password,code:totp(secret,1)});
   await api('mfa/replace/confirm',confirm,other.cookie,401);
-  const attempts=await Promise.allSettled([1,2].map(()=>client.confirmReplacement(confirm)));
+  const attempts=await Promise.allSettled([1,2].map(async()=>{
+    const response=await fetch(endpoint+'/api/auth/mfa/replace/confirm',{
+      method:'POST',headers:{origin,cookie:initiator,'content-type':'application/json'},
+      body:JSON.stringify(confirm),redirect:'error'
+    });
+    const result=await checkResponse(response);
+    if(!response.ok) throw Object.assign(Error('Replacement rejected'),{status:response.status});
+    return result.data;
+  }));
   assert.equal(attempts.filter(r=>r.status==='fulfilled').length,1);
   assert.equal(attempts.find(r=>r.status==='rejected').reason.status,401);
   const replaced=attempts.find(r=>r.status==='fulfilled').value;
@@ -248,7 +256,7 @@ if (process.env.TEST_SDK === '1') {
   await assert.rejects(client.signIn({email,password,code:regenerated.codes[0]}),rejected);
   const expected=new Set(['password was reset','authenticator was added','recovery code was used',
     'authenticator was replaced','recovery codes were replaced']);
-  const sensitive=[secret,grant,change.secret,change.grant,password,...codes,...replaced.codes,...regenerated.codes];
+  const sensitive=[secret,interrupted.grant,change.secret,change.grant,password,...codes,...replaced.codes,...regenerated.codes];
   for(let i=0;i<50 && expected.size;i++) {
     const {messages}=await (await fetch(mail+'messages')).json();
     for (const msg of messages.filter(m=>m.To[0].Address===email && m.Subject==='Account security notice')) {
