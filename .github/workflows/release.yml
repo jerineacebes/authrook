@@ -11,16 +11,16 @@ jobs:
     if: github.repository == 'jerineacebes/authrook' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     outputs:
-      channel: ${{ steps.version.outputs.channel }}
+      major: ${{ steps.version.outputs.major }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
           persist-credentials: false
       - id: version
-        run: node scripts/release.mjs channel
-      - name: Require the stable workload configuration
-        if: steps.version.outputs.channel == 'latest'
+        run: node scripts/release.mjs plan
+      - name: Require the major release workload configuration
+        if: steps.version.outputs.major == 'true'
         env:
           PEAK: ${{ vars.QUALIFY_RPS }}
         run: |
@@ -33,20 +33,20 @@ jobs:
     uses: ./.github/workflows/ci.yml
   qualify:
     needs: [plan, verify]
-    if: needs.plan.outputs.channel == 'latest'
+    if: needs.plan.outputs.major == 'true'
     uses: ./.github/workflows/qualification.yml
   distribute:
     needs: [plan, verify, qualify]
     if: >-
       !cancelled() && needs.verify.result == 'success' &&
-      ((needs.plan.outputs.channel == 'next' && needs.qualify.result == 'skipped') ||
-       (needs.plan.outputs.channel == 'latest' && needs.qualify.result == 'success'))
+      ((needs.plan.outputs.major == 'false' && needs.qualify.result == 'skipped') ||
+       (needs.plan.outputs.major == 'true' && needs.qualify.result == 'success'))
     concurrency:
-      group: promote-${{ needs.plan.outputs.channel }}
+      group: promote-latest
       cancel-in-progress: false
-    environment: ${{ needs.plan.outputs.channel == 'latest' && 'release-review' || 'alpha' }}
+    environment: ${{ needs.plan.outputs.major == 'true' && 'release-review' || 'routine-release' }}
     env:
-      CHANNEL: ${{ needs.plan.outputs.channel }}
+      MAJOR: ${{ needs.plan.outputs.major }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -68,7 +68,7 @@ jobs:
           name: distribution
           path: dist
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        if: needs.plan.outputs.channel == 'latest'
+        if: needs.plan.outputs.major == 'true'
         with:
           name: extended-evidence
           path: long-run
@@ -91,7 +91,7 @@ jobs:
           docker load -i image.tar.gz
           node ../scripts/check-image.mjs authrook:local qualification.json
           reports=(qualification.json)
-          if [[ "$CHANNEL" == latest ]]; then
+          if [[ "$MAJOR" == true ]]; then
             cp ../long-run/dist/qualification.json extended.json
             node ../scripts/check-image.mjs authrook:local extended.json
             node -e "if(require('./extended.json').qualification.profile!=='full') process.exit(1)"
@@ -134,32 +134,27 @@ jobs:
             docker push "$image:$1" | tee promotion.log
             grep -F "digest: ${{ steps.candidate.outputs.digest }} " promotion.log
           }
-          flags=()
           reports=(qualification.json)
-          if [[ "$CHANNEL" == next ]]; then
-            flags+=(--prerelease)
-          else
+          if [[ "$MAJOR" == true ]]; then
             reports+=(extended.json)
           fi
           awk '/^## \[/{if(found) exit; found=1} found' ../CHANGELOG.md > notes.md
           echo "Docker image: $image:$version" >> notes.md
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             promote "$version"
-            gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" \
+            gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
               --title "AuthRook $version" --notes-file notes.md ./*.tgz SHA256SUMS IMAGE "${reports[@]}" components.cdx.json
           fi
           gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/download"
           cmp SHA256SUMS "$RUNNER_TEMP/download/SHA256SUMS"
           (cd "$RUNNER_TEMP/download" && sha256sum -c SHA256SUMS)
-          promote "$CHANNEL"
+          promote latest
   npm:
     needs: [plan, distribute]
     concurrency:
-      group: npm-${{ needs.plan.outputs.channel }}
+      group: npm-latest
       cancel-in-progress: false
     if: "!cancelled() && needs.distribute.result == 'success'"
-    env:
-      CHANNEL: ${{ needs.plan.outputs.channel }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -183,4 +178,4 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           (cd dist && sha256sum -c TESTED_SHA256SUMS)
           node scripts/release.mjs guard
-          node scripts/publish-npm.mjs "$version" "$CHANNEL"
+          node scripts/publish-npm.mjs "$version"

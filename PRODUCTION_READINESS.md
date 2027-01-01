@@ -18,7 +18,7 @@ AuthRook starts with a fresh database. Email links open application pages on the
 
 ## Starting point after PR 5
 
-PRs 1–5 established the original safety checks. This alpha requires a fresh installation. Preserve these checks on every candidate.
+PRs 1–5 established the original safety checks. Version 0.2.0 requires a fresh installation. Preserve these checks on every candidate.
 
 | Work | Evidence to rerun |
 |---|---|
@@ -30,7 +30,7 @@ PRs 1–5 established the original safety checks. This alpha requires a fresh in
 
 ## Release decision
 
-Keep the alpha limited to synthetic accounts. First qualify a single application with one HTTPS origin, mandatory TOTP, a private Rust service, PostgreSQL 17 and authenticated SMTP. Keep the two-hour default for the opaque cookie and server-side validation on every protected request. The application owns permissions and resource access. Keep the existing CLI and Compose templates for local development.
+Keep evaluation limited to synthetic accounts. First qualify a single application with one HTTPS origin, mandatory TOTP, a private Rust service, PostgreSQL 17 and authenticated SMTP. Keep the two-hour default for the opaque cookie and server-side validation on every protected request. The application owns permissions and resource access. Keep the existing CLI and Compose templates for local development.
 
 The first milestone is a recoverable authentication service. An operator must be able to restart it during signup, rotate secrets, revoke access and restore a backup without silently restoring revoked credentials. Prove these behaviors before inviting users.
 
@@ -171,7 +171,7 @@ PR 6 moves setup out of password login into [scoped enrollment and replacement](
 
 - [x] Store only grant digests, bind them to user, purpose and expiry, rate-limit attempts and consume proofs exactly once. Use a narrowly scoped flow with no authority at `/me`. Require new proof after expiry or credential changes. Prevent replacement races with the same locking rules as B1.
 - [x] Update HTTP contracts, client methods, TypeScript declarations, SDK examples and integration tests together. Applications render the screens. Verification and reset must work without a AuthRook page. Explain recovery-code storage and what to do if the initial response is lost. Add security notifications for factor changes, recovery-code use and password reset. Never include credentials in notifications.
-- [ ] Treat the changed first-login response as a breaking alpha contract. Ship a coordinated version with migration instructions. Invalidate unfinished alpha enrollments and require fresh mailbox proof. Retain confirmed accounts. Route enrollment only to compatible replicas during cutover and prevent legacy handlers from serving the old flow after activation.
+- [ ] Treat the changed first-login response as a breaking API change. Ship a coordinated version with migration instructions. Invalidate unfinished legacy enrollments and require fresh mailbox proof. Retain confirmed accounts. Route enrollment only to compatible replicas during cutover and prevent legacy handlers from serving the old flow after activation.
 - [x] Add [restricted account commands](deploy/production/ACCOUNTS.md) with transactional audit, disablement, reactivation, revocation and deletion. [Concurrency tests](src/http/tests.rs) cover login and reset issuance. The [production rehearsal](tests/production/run.mjs) replays a deletion against an isolated backup. Application records, retention periods and the full deployment restore drill remain operator responsibilities.
 
 **Pass criteria.** Exercise every transition, expiry and cancellation with synthetic accounts over HTTP. Verify password alone cannot retrieve an enrollment seed, old grants and codes fail after replacement, concurrent confirmations have a single winner, and lost-factor support cannot issue a session. Confirm a failed notification delivery remains queued without undoing the security change.
@@ -208,7 +208,7 @@ Create a release evidence record with commit, image digest, SDK versions, migrat
 | Synthetic staging | Backend + platform | B–F and private admin isolation tests pass on the release candidate in both profiles, production configuration checks and alert routing verified |
 | First real-user pilot | Security reviewer + app owner + incident lead | G drills meet targets, independent assessment and retest complete, no open critical/high findings, lower risks assigned with deadlines, support and rollback rehearsed |
 | Wider rollout | Incident lead + app owner | At least seven days of stable opt-in pilot with representative traffic, no unresolved authentication integrity events, support cases reviewed and targets met |
-| Stable release | Maintainer + platform | Staged rollout complete, release artifacts verified, documented upgrade path, support window and security response owners published |
+| Production readiness | Maintainer + platform | Staged rollout complete, release artifacts verified, documented upgrade path, support window and security response owners published |
 
 **Rollout.** Start with one opt-in application cohort. Gate new enrollment by cohort while keeping session validation consistent for all replicas. Expand to 10%, 50% and 100% of eligible accounts with at least 24 hours and representative traffic at each step. Pause if approved latency or availability thresholds fail for two consecutive five-minute windows, or if the oldest eligible mail job exceeds five minutes.
 

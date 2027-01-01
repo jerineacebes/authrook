@@ -1,7 +1,7 @@
 {
   "name": "@authrook/server",
   "description": "Server-side session checks and middleware for AuthRook",
-  "version": "0.2.0-alpha.2",
+  "version": "0.2.0",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "repository": {

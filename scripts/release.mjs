@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 
 const run=(cmd,...args)=>execFileSync(cmd,args,{encoding:'utf8'}).trim();
 const git=(...args)=>run('git',...args);
-const versionPattern=/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-alpha\.([1-9]\d*))?$/;
+const versionPattern=/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 export function parse(version) {
   const match=versionPattern.exec(version);
   assert(match,'Invalid release version: '+version);
-  const parts=match.slice(1).map(n=>n===undefined?Infinity:Number(n));
-  assert(parts.every((n,i)=>Number.isSafeInteger(n)||match[i+1]===undefined));
+  const parts=match.slice(1).map(n=>Number(n));
+  assert(parts.every(Number.isSafeInteger));
   return parts;
 }
 export function compare(a,b) {
@@ -29,15 +29,25 @@ export function bump(title) {
   }
 }
 
+export function isMajor(version) {
+  const [major,minor,patch]=parse(version);
+  return major>0 && minor===0 && patch===0;
+}
+
 export function nextVersion(latest,kind) {
-  const [major,minor,patch,alpha]=parse(latest);
-  if(kind==='stable') {
-    assert(Number.isFinite(alpha),'A stable release requires an alpha candidate');
-    return [major,minor,patch].join('.');
+  assert(['first-major','major','minor','patch'].includes(kind));
+  if(!latest) {
+    assert.notEqual(kind,'first-major','Publish 0.2.0 before requesting 1.0.0');
+    return '0.2.0';
   }
-  if(Number.isFinite(alpha)) return [major,minor,patch].join('.')+'-alpha.'+(alpha+1);
-  const base=kind==='major'?[major+1,0,0]:kind==='minor'?[major,minor+1,0]:[major,minor,patch+1];
-  return base.join('.')+'-alpha.1';
+  const [major,minor,patch]=parse(latest);
+  if(kind==='first-major') {
+    assert.equal(major,0,'After 1.0.0 use a breaking PR for a major release');
+    return '1.0.0';
+  }
+  if(kind==='major' && major>0) return [major+1,0,0].join('.');
+  if(kind==='patch') return [major,minor,patch+1].join('.');
+  return [major,minor+1,0].join('.');
 }
 
 export function stamp(root,version,source,previousLog) {
@@ -95,9 +105,9 @@ export async function prepare(api=(path)=>JSON.parse(run('gh','api',path))) {
   assert.equal(repo,'jerineacebes/authrook');
   assert.equal(process.env.GITHUB_REF,'refs/heads/main');
   assert.equal(git('rev-parse','HEAD'),sha);
-  const stable=event==='workflow_dispatch';
-  let kind='stable',source='Stable promotion of the verified alpha';
-  if(!stable) {
+  const firstMajor=event==='workflow_dispatch';
+  let kind='first-major',source='First major release of AuthRook.';
+  if(!firstMajor) {
     assert.equal(event,'push');
     let pr;
     for(let i=0;i<4&&!pr;i++) {
@@ -112,26 +122,22 @@ export async function prepare(api=(path)=>JSON.parse(run('gh','api',path))) {
     const title=pr.title.replace(/[^\p{L}\p{N} .,:/()!+-]/gu,' ').replace(/\s+/g,' ').trim();
     source=title+' ([#'+pr.number+'](https://github.com/'+repo+'/pull/'+pr.number+'))';
   }
-  const versions=releaseTags();
-  const latest=versions.at(-1);
-  assert(latest,'Expected an existing version tag');
-  const tag='v'+latest;
-  const parent=git('rev-parse',tag+'^');
+  // Legacy prereleases never participate in the regular version sequence.
+  const latest=releaseTags().at(-1);
   assert.equal(git('rev-parse','origin/main'),sha,'Use the latest main revision for version allocation');
-  if(parent===sha && !stable && !latest.includes('-')) throw Error('Already promoted to stable');
-  if(parent===sha && stable===!latest.includes('-')) {
-    console.log('Reusing existing release tag',tag);
-    output('tag',tag);
+  if(latest && git('rev-parse','v'+latest+'^')===sha && (!firstMajor || latest==='1.0.0')) {
+    console.log('Already allocated v'+latest+'. Retry the original Publish run if needed.');
     return;
   }
-  if(stable) {
-    assert.equal(parent,sha,'Promote only the most recent alpha from the current main revision');
-    const release=api('repos/'+repo+'/releases/tags/'+tag);
-    assert(release.prerelease&&!release.draft,'Publish the alpha first');
-    source+=' '+tag+'.';
+  if(latest && isMajor(latest)) {
+    // A reserved major tag is not proof that the required review succeeded.
+    const release=api('repos/'+repo+'/releases/tags/v'+latest);
+    assert(release.tag_name==='v'+latest && !release.prerelease && !release.draft,
+      'Complete the pending major release before allocating a follow-up');
   }
   const version=nextVersion(latest,kind);
-  const previous=git('ls-tree','--name-only',tag,'CHANGELOG.md') ? git('show',tag+':CHANGELOG.md')+'\n' : undefined;
+  const previous=latest ? git('show','v'+latest+':CHANGELOG.md')+'\n' : undefined;
+  output('major',String(isMajor(version)));
   stamp('.',version,source,previous);
   output('tag','v'+version);
   output('create','true');
@@ -146,10 +152,10 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
     assert.equal(JSON.parse(readFileSync(join(process.env.GITHUB_WORKSPACE||'.','packages/cli/package.json'))).version,version);
     assert.equal(git('rev-parse','v'+version+'^{commit}'),process.env.GITHUB_SHA);
     if(process.argv[2]==='guard') {
-      const latest=releaseTags().filter(v=>version.includes('-')||!v.includes('-')).at(-1);
+      const latest=releaseTags().at(-1);
       assert.equal(version,latest,'A newer release exists. Refusing to move a distribution channel backwards.');
-    } else if(process.argv[2]==='channel') {
-      output('channel',version.includes('-')?'next':'latest');
+    } else if(process.argv[2]==='plan') {
+      output('major',String(isMajor(version)));
     } else throw Error('Unknown release command');
   }
 }
