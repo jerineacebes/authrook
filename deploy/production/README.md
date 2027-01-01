@@ -72,7 +72,7 @@ Run these commands from the repository root. Export the following non-secret set
 | `AUTHROOK_SECRET_DIR` | Absolute path to the secret directory |
 | `PUBLIC_ORIGIN` | `https://app.example.org` with no trailing slash. Must match the frontend origin exactly. |
 | `AUTHROOK_VERIFY_PATH` | `/account/activate` for signup. Required on migration and API. |
-| `AUTHROOK_RESET_PATH` | `/account/reset` for password reset. Use a distinct [application path](../../README.md#application-email-pages). |
+| `AUTHROOK_RESET_PATH` | `/account/reset` for password reset. Use a distinct [application path](../../docs/reference.md#application-email-pages). |
 | `AUTHROOK_VERIFY_ALTERNATES`, `AUTHROOK_RESET_ALTERNATES` | Optional comma-separated approved paths per purpose, e.g. `/welcome,/account/verify`. Up to nine additional paths per list. No spaces. All paths must be distinct across both lists and defaults. |
 | `SMTP_TEST_TO` | Optional fixed synthetic inbox on workers only. Leave unset to disable Studio test sends. |
 | `AUTHROOK_APP_DIR` | Absolute directory containing **only** public frontend artifacts readable by UID 101. Never mount the project, its secrets or private configuration here. |

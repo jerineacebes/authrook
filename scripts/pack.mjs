@@ -53,6 +53,8 @@ const migrations=['auth','factor_keys','mail_outbox','mfa_grants','headless','ac
   'policies','studio','management','overview','email_settings','monitoring']
   .map((name,i)=>'migrations/'+String(i+1).padStart(4,'0')+'_'+name+'.sql');
 const files=['brand/authrook-black.svg','brand/authrook-white.svg','LICENSE-APACHE','LICENSE-MIT','PRODUCTION_READINESS.md','README.md','SECURITY.md',
+  'CHANGELOG.md','ROADMAP.md','docs/local.md','docs/reference.md','docs/install.md',
+  'docs/assets/studio-overview.png','docs/assets/studio-users.png','docs/assets/studio-account.png',
   'CONTRIBUTING.md','RELEASING.md','scripts/check-image.mjs','packages/cli/README.md','packages/client/README.md','packages/server/README.md',...deployment,...migrations];
 execFileSync('tar',['-czf',archive,...files]);
 const entries=execFileSync('tar',['-tzf',archive],{encoding:'utf8'}).trim().split(/\r?\n/);

@@ -4,7 +4,7 @@ Please discuss API or schema changes in an issue first. Follow [SECURITY.md](SEC
 
 1. Work from a fresh checkout with Rust 1.96, Node 22.13+ on the 22.x line or Node 24+ and Docker Compose.
 2. Keep the service application-neutral. Add new numbered SQL migrations instead of editing a released migration.
-3. Run `cargo fmt --check` and `cargo test --locked`. Run the disposable integration test in the [quick start](README.md#quick-start).
+3. Run `cargo fmt --check` and `cargo test --locked`. Run the disposable integration test in the [Core smoke test guide](docs/local.md#core-smoke-test).
 4. Include tests for failure paths and update the API documentation. Keep credentials and personal records out of fixtures.
 
 ## Session concurrency and key rotation tests

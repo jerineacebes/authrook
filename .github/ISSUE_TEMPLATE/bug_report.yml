@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a reproducible problem using synthetic data.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. [Report vulnerabilities privately](https://github.com/jerineacebes/authrook/security/advisories/new).
+        Omit credentials, cookies, MFA material, email links, private logs, environment files and personal data.
+  - type: input
+    id: version
+    attributes:
+      label: AuthRook version or commit
+      placeholder: v0.2.0-alpha.1
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Affected component and environment
+      description: Include relevant OS, Node.js, Docker Compose or PostgreSQL versions.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start with a clean project and synthetic accounts.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+      description: Include sanitized error codes when available.
+    validations:
+      required: true

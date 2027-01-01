@@ -1,6 +1,6 @@
 # AuthRook CLI
 
-Use one project per trusted local development directory. Run with Node 22.13+ or 24+, Docker and Compose v2 with `--wait`. Use synthetic accounts. For staging with external PostgreSQL and SMTP use the matching [production bundle](https://github.com/jerineacebes/authrook/releases).
+Use one project per trusted local development directory. Run with Node.js 22.13+ on the 22.x line or Node.js 24+, Docker and Compose v2 with `--wait`. Use synthetic accounts. For staging with external PostgreSQL and SMTP use the matching [production bundle](https://github.com/jerineacebes/authrook/releases).
 
 ## One-command local setup
 

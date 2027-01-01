@@ -1,6 +1,10 @@
 # AuthRook release process
 
-The first AuthRook candidate is `0.2.0-alpha.1`. Require a fresh installation in the release notes. Before tagging, verify control of the GitHub repository, GHCR package and npm destinations, provision the `authrook-qualification` runner and review publishing permissions. A branch build does not publish anything.
+[v0.2.0-alpha.1](https://github.com/jerineacebes/authrook/releases/tag/v0.2.0-alpha.1) requires a fresh installation. Only this evaluation release used the short synthetic checks without the extended soak test or independent release review. Its [tagged workflow](https://github.com/jerineacebes/authrook/blob/v0.2.0-alpha.1/.github/workflows/release.yml) differs from main. The exception grants no production approval.
+
+## Standard release requirements
+
+Document installation and upgrade requirements in the release notes. Before tagging, verify control of the GitHub repository, GHCR package and npm destinations, provision the `authrook-qualification` runner and review publishing permissions. A branch build does not publish anything.
 
 The release workflow runs on a pushed v-prefixed version tag. Push a tag only after reviewing the commit and verifying main. The Rust manifest, lockfile and three JavaScript packages share one version. Use x.y.z for stable versions and x.y.z-alpha.n for prereleases.
 
@@ -18,7 +22,7 @@ Configure `release-review` to require independent reviewers, prohibit self-appro
 
 ## Verify a release
 
-In a clean directory with authenticated GitHub CLI, Docker, Node and GNU checksum tools, set `TAG` and `COMMIT` from the independently reviewed release record. Use the full commit hash. Verify both attestations and all files before extraction.
+In a clean directory with authenticated GitHub CLI, Docker, Node and GNU checksum tools, set `TAG` and `COMMIT` from the independently reviewed release record. Use the full commit hash. For the published alpha, the tag points to `da2946c2cee28d168c2a58994bdb3ae0ca178d86`. Set `TAG=v0.2.0-alpha.1` and confirm that commit independently before setting `COMMIT`. Verify both attestations and all files before extraction.
 
 ~~~bash
 set -euo pipefail
@@ -31,10 +35,12 @@ gh attestation verify "oci://$(cat IMAGE)" "${verify[@]}"
 docker pull "$(cat IMAGE)"
 tar -xzf "authrook-deployment-${TAG#v}.tgz"
 node scripts/check-image.mjs "$(cat IMAGE)" qualification.json
-node scripts/check-image.mjs "$(cat IMAGE)" extended.json
+if [[ "$TAG" != v0.2.0-alpha.1 ]]; then
+  node scripts/check-image.mjs "$(cat IMAGE)" extended.json
+fi
 ~~~
 
-Inspect both reports for the approved commit, image layers, schema and passing profiles. The release includes the registry reference in `IMAGE`, the CycloneDX dependency inventory and the short and full reports alongside the archives. Stop on any mismatch. Local test archives have no release attestations.
+Inspect each required report for the approved commit, image layers, schema and passing profiles. The release includes the registry reference in `IMAGE`, the CycloneDX dependency inventory and the short report alongside the archives. Standard releases also require the full report (`extended.json`). Stop on any mismatch. Local test archives have no release attestations.
 
 ## npm bootstrap
 
