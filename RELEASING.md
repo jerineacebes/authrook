@@ -2,11 +2,11 @@
 
 ## Automatic releases from main
 
-Merge a reviewed PR into `main`. [Prepare release](.github/workflows/prepare.yml) looks up the merged PR for that exact SHA. Direct pushes and maintenance PRs run verification only. The first qualifying merge publishes **0.2.0**. Historical prerelease tags stay intact and do not enter the regular version sequence.
+Merge a reviewed PR into `main`. [Prepare release](.github/workflows/prepare.yml) looks up the merged PR for that exact SHA. Direct pushes and maintenance merges stop after release eligibility is checked. Verify runs on PR updates, weekly and before publishing each release. The first qualifying merge publishes **0.2.0**. Historical prerelease tags stay intact and do not enter the regular version sequence.
 
 | PR title | Release | Example |
 | --- | --- | --- |
-| `docs:`, `test:`, `ci:`, `style:`, `chore:` | Verification only | No version change |
+| `docs:`, `test:`, `ci:`, `style:`, `chore:` | PR checks only | No version change |
 | `fix:`, `perf:`, `build:`, `refactor:` or unclassified | Patch | 0.2.0 → 0.2.1 |
 | `feat:` | Minor | 0.2.1 → 0.3.0 |
 | Breaking title such as `feat(api)!:` before 1.0 | Minor | 0.3.0 → 0.4.0 |
@@ -14,7 +14,7 @@ Merge a reviewed PR into `main`. [Prepare release](.github/workflows/prepare.yml
 
 A release commit based on the merged SHA synchronizes Cargo, npm workspaces, lockfiles, installation examples and changelog. The bot pushes only a new tag and explicitly dispatches [Publish](.github/workflows/release.yml) for it. Main retains development manifests. The tag reserves a version before verification. Check the Publish run to confirm completion.
 
-Every release reruns Verify on the tagged source, including Studio, Rust, PostgreSQL, CLI, SMTP, deployment rehearsal, security scanning and short synthetic qualification. After checksum, image and attestation checks, routine releases publish automatically without a release reviewer.
+Every release runs full Verify on the tagged source, including Studio, Rust, PostgreSQL, CLI, SMTP, deployment rehearsal, security scanning and short synthetic qualification. After checksum, image and attestation checks, routine releases publish automatically without a release reviewer.
 
 - GitHub marks the regular release as latest and attaches the tested archives, checksums, image digest, SBOM and qualification evidence.
 - GHCR receives `ghcr.io/jerineacebes/authrook:<version>` and `:latest`.
