@@ -1,164 +1,17 @@
-name: Publish
+name: Recover npm 0.2.0
 on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: publish-${{ github.ref }}
-  cancel-in-progress: false
+  actions: read
+  id-token: write
 jobs:
-  plan:
-    if: github.repository == 'jerineacebes/authrook' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    outputs:
-      major: ${{ steps.version.outputs.major }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: version
-        run: node scripts/release.mjs plan
-      - name: Require the major release workload configuration
-        if: steps.version.outputs.major == 'true'
-        env:
-          PEAK: ${{ vars.QUALIFY_RPS }}
-        run: |
-          if [[ ! "$PEAK" =~ ^[1-9][0-9]{0,2}$ ]] || (( PEAK > 500 )); then
-            echo "::error::Configure QUALIFY_RPS (1-500) and provision the isolated qualification runner."
-            exit 1
-          fi
-  verify:
-    needs: plan
-    uses: ./.github/workflows/ci.yml
-  qualify:
-    needs: [plan, verify]
-    if: needs.plan.outputs.major == 'true'
-    uses: ./.github/workflows/qualification.yml
-  distribute:
-    needs: [plan, verify, qualify]
-    if: >-
-      !cancelled() && needs.verify.result == 'success' &&
-      ((needs.plan.outputs.major == 'false' && needs.qualify.result == 'skipped') ||
-       (needs.plan.outputs.major == 'true' && needs.qualify.result == 'success'))
-    concurrency:
-      group: promote-latest
-      cancel-in-progress: false
-    environment: ${{ needs.plan.outputs.major == 'true' && 'release-review' || 'routine-release' }}
-    env:
-      MAJOR: ${{ needs.plan.outputs.major }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      packages: write
-      attestations: write
-      id-token: write
-      artifact-metadata: write
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          name: distribution
-          path: dist
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        if: needs.plan.outputs.major == 'true'
-        with:
-          name: extended-evidence
-          path: long-run
-      - name: Verify tested archives and push candidate
-        working-directory: dist
-        id: candidate
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          if [[ "${GITHUB_REPOSITORY,,}" != jerineacebes/authrook ]]; then
-            echo 'Verify the AuthRook publishing repository before releasing.'
-            exit 1
-          fi
-          node ../scripts/release.mjs guard
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          sha256sum -c TESTED_SHA256SUMS
-          docker load -i image.tar.gz
-          node ../scripts/check-image.mjs authrook:local qualification.json
-          reports=(qualification.json)
-          if [[ "$MAJOR" == true ]]; then
-            cp ../long-run/dist/qualification.json extended.json
-            node ../scripts/check-image.mjs authrook:local extended.json
-            node -e "if(require('./extended.json').qualification.profile!=='full') process.exit(1)"
-            reports+=(extended.json)
-          fi
-          candidate="$image:candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          docker tag authrook:local "$candidate"
-          docker push "$candidate" | tee push.log
-          digest=$(sed -nE 's/^.*digest: (sha256:[0-9a-f]{64}).*/\1/p' push.log | tail -1)
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          echo "$image@$digest" > IMAGE
-          echo "image=$image" >> "$GITHUB_OUTPUT"
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          docker pull "$image@$digest"
-          node ../scripts/check-image.mjs "$image@$digest" qualification.json
-          sha256sum -- *.tgz IMAGE "${reports[@]}" components.cdx.json > SHA256SUMS
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-name: ${{ steps.candidate.outputs.image }}
-          subject-digest: ${{ steps.candidate.outputs.digest }}
-          push-to-registry: true
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: dist/SHA256SUMS
-      - name: Verify attestations and publish
-        working-directory: dist
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          image="${{ steps.candidate.outputs.image }}"
-          verify=(--repo "$GH_REPO" --source-digest "$GITHUB_SHA" --signer-workflow "$GH_REPO/.github/workflows/release.yml")
-          gh attestation verify SHA256SUMS "${verify[@]}"
-          gh attestation verify "oci://$(cat IMAGE)" "${verify[@]}"
-          sha256sum -c SHA256SUMS
-          promote() {
-            docker tag "$(cat IMAGE)" "$image:$1"
-            docker push "$image:$1" | tee promotion.log
-            grep -F "digest: ${{ steps.candidate.outputs.digest }} " promotion.log
-          }
-          reports=(qualification.json)
-          if [[ "$MAJOR" == true ]]; then
-            reports+=(extended.json)
-          fi
-          awk '/^## \[/{if(found) exit; found=1} found' ../CHANGELOG.md > notes.md
-          echo "Docker image: $image:$version" >> notes.md
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            promote "$version"
-            gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
-              --title "AuthRook $version" --notes-file notes.md ./*.tgz SHA256SUMS IMAGE "${reports[@]}" components.cdx.json
-          fi
-          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/download"
-          cmp SHA256SUMS "$RUNNER_TEMP/download/SHA256SUMS"
-          (cd "$RUNNER_TEMP/download" && sha256sum -c SHA256SUMS)
-          promote latest
   npm:
-    needs: [plan, distribute]
+    if: github.repository == 'jerineacebes/authrook' && github.ref == 'refs/heads/recover-npm-020'
     concurrency:
       group: npm-latest
       cancel-in-progress: false
-    if: "!cancelled() && needs.distribute.result == 'success'"
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -172,10 +25,19 @@ jobs:
         with:
           name: distribution
           path: dist
-      - name: Publish via npm trusted publishing
+          github-token: ${{ github.token }}
+          run-id: 53146612201
+      - name: Verify original tested archives and signed release checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          (cd dist && sha256sum -c TESTED_SHA256SUMS)
-          node scripts/release.mjs guard
-          node scripts/publish-npm.mjs "$version"
+          test "$(git rev-parse 'v0.2.0^{commit}')" = f15efd67067748288e57e78a87544a331e3a8077
+          git diff --exit-code v0.2.0 HEAD -- . ':!scripts/publish-npm.mjs' ':!.github/workflows/release.yml'
+          gh release download v0.2.0 -p SHA256SUMS -D dist
+          cd dist
+          echo '4fdd110b6f527e420a7eab2347397eace7bb283d90f17c2dcab3c2ee75401b48  SHA256SUMS' | sha256sum -c -
+          sha256sum -c TESTED_SHA256SUMS
+          grep -F '.tgz' SHA256SUMS | sha256sum -c -
+      - name: Publish only missing 0.2.0 packages
+        run: node scripts/publish-npm.mjs 0.2.0

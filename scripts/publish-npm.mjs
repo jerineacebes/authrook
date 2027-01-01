@@ -3,7 +3,12 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
-import {compare,parse} from './release.mjs';
+import {compare,parse,releaseTags} from './release.mjs';
+
+export function archivePath(name,version) {
+  // npm can interpret a bare dist/file.tgz as a GitHub owner/repository.
+  return './dist/'+name.replace('@','').replace('/','-')+'-'+version+'.tgz';
+}
 
 export function pending(metadata,version,integrity) {
   parse(version);
@@ -22,14 +27,16 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const [version]=process.argv.slice(2);
   parse(version);
   assert.equal(process.env.GITHUB_REPOSITORY,'jerineacebes/authrook');
-  assert.equal(process.env.GITHUB_REF,'refs/tags/v'+version);
+  assert.equal(process.env.GITHUB_REF,'refs/heads/recover-npm-020');
+  assert.equal(version,'0.2.0');
+  assert.equal(releaseTags().at(-1),version,'Refusing to publish over a newer release');
   assert(process.env.ACTIONS_ID_TOKEN_REQUEST_URL,'Publish from the GitHub OIDC job only');
   const registry='https://registry.npmjs.org/';
   // Check all three destinations before making the first irreversible write.
   const files=[];
   for(const dir of ['client','server','cli']) {
     const name=dir==='cli'?'authrook':'@authrook/'+dir;
-    const file='dist/'+name.replace('@','').replace('/','-')+'-'+version+'.tgz';
+    const file=archivePath(name,version);
     const pkg=JSON.parse(execFileSync('tar',['-xOzf',file,'package/package.json']));
     assert.equal(pkg.name,name);
     assert.equal(pkg.version,version);
