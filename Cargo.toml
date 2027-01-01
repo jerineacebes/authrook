@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 anyhow = "1"
-argon2 = "0.5.3"
+argon2 = "0.6.0"
 axum = "0.8"
 base64 = "0.22"
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls-tls"] }
