@@ -10,6 +10,18 @@ AuthRook is a self-hosted, single-project authentication service. Keep Core appl
 - Keep `.authrook/`, `.env`, local overrides, certificates, `.studio-build/`, `dist/` and `evidence/` out of Git. Avoid resetting a user's project or removing volumes. Use a fresh directory for destructive tests.
 - Keep patches focused. Cover failure paths and update matching docs. Report checks actually run and any unverified behavior.
 
+## Feature and bug fix workflow
+
+Use GitHub Flow for every feature and bug fix. Keep `main` ready to release. Respect the user's requested stopping point and any authorization already given.
+
+1. **Branch from current main.** Run `git fetch origin main` and `git switch --no-track -c <branch> origin/main` for new work. Use one short-lived branch per change, such as `google-oauth` or `smtp-retry-timeout`. Continue on the existing task branch for follow-ups. Never push directly to `main`.
+2. **Implement and test.** For a bug, reproduce the failure and add a regression test where feasible. For a feature, cover expected behavior and failure cases. Update relevant docs and run the applicable [checks](#checks).
+3. **Review and commit.** Inspect the diff, stage only task files, and review `git diff --cached` and `git diff --cached --check`. Use a descriptive Conventional Commit message.
+4. **Push and open a PR** against `main` when authorized. Use `git push -u origin HEAD` and create or update one focused PR. Its title determines the release, so follow [Pull requests and publishing](#pull-requests-and-publishing). Describe the change, tests, compatibility, migrations and rollback.
+5. **Check the latest commit.** Monitor GitHub Actions for both the branch push and PR. Investigate failures, push fixes to the same branch and recheck the new head. Resolve review feedback and satisfy branch protection before merging.
+6. **Squash and merge** only with user authorization and passing checks. Use `gh pr merge <number> --squash --match-head-commit <verified-sha>` and preserve the PR title. Confirm the merge before cleaning up the task branch. Preserve any unmerged work.
+7. **Verify delivery.** Follow Verify and Prepare release for the merge SHA. For a qualifying merge, follow Publish for the resulting tag. Confirm all three npm packages and the GHCR image point `latest` to the expected version and check the regular GitHub Release. Report links, failures and pending approvals. If only some destinations succeeded, follow [RELEASING.md](RELEASING.md) before retrying.
+
 ## Where to work
 
 | Area | Files and boundaries |
