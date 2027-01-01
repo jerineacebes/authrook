@@ -20,12 +20,14 @@ const send = (name,status='200',route='signup') => fixture('request',route,name,
 const mode = value => fixture('mode',value);
 const workers = () => run('up','-d','--scale','worker=2','worker');
 const count = () => Number(run('exec','-T','smtp','cat','/tmp/count'));
-async function until(check,label) {
-  for(let i=0;i<30;i++){
+async function until(check,label,timeoutMs=20000) {
+  const deadline=performance.now()+timeoutMs;
+  while(true){
     if(check()) return;
-    await sleep(400);
+    const remaining=deadline-performance.now();
+    if(remaining<=0) throw Error('Timed out waiting for '+label+' after '+timeoutMs+'ms');
+    await sleep(Math.min(400,remaining));
   }
-  throw Error('Timed out waiting for '+label);
 }
 const has = condition => sql('select exists(select from auth.mail_outbox where '+condition+')')==='t';
 const expireLease = () => sql("update auth.mail_outbox set lease_until=now()-interval '1 second' where lease is not null");
@@ -100,7 +102,9 @@ try {
   assert.ok(retry.byKind.signup.nextRetry && retry.byKind.signup.retry===1 && retry.byKind.signup.maxAttempts===2);
   assert.equal(retry.byKind.signup.due,0);
   mode('original');
-  await until(()=>has("attempts=3 and outcome='accepted' and sealed is null"),'automatic recovery');
+  // Attempt two schedules a 10–14s backoff. Allow worker polling and SMTP
+  // completion without relying on Docker exec overhead to extend the wait.
+  await until(()=>has("attempts=3 and outcome='accepted' and sealed is null"),'automatic recovery',30000);
   assert.equal(count(),1);
   assert.ok(!snapshot().alerts.includes('mail_backlog') && !snapshot().alerts.includes('worker_stale'));
   assert.equal(snapshot().mail.accepted,1);
