@@ -8,6 +8,8 @@ use authrook as identity;
 use serde::Deserialize;
 
 mod mfa;
+mod reads;
+use reads::SessionReads;
 #[cfg(test)]
 mod tests;
 
@@ -31,7 +33,7 @@ impl<T: serde::de::DeserializeOwned, S: Send + Sync> FromRequest<S> for Payload<
 pub fn routes(db: Db) -> Router<Db> {
     Router::new()
         .route("/api/auth/policy",get(public_policy))
-        .route("/api/auth/me",get(me))
+        .route("/api/auth/me", get(me).with_state(SessionReads::new(db.clone())))
         .route("/api/auth/login", post(login))
         .route("/api/auth/login/confirm",post(confirm_login))
         .route("/api/auth/mfa/request",post(request_enrollment))
@@ -152,7 +154,7 @@ async fn public_policy(State(db): State<Db>) -> ApiResult {
         "passwordMinChars":policy.password_min_chars,"passwordMaxBytes":512}}),
     ))
 }
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 struct Identity {
     id: Uuid,
     email: String,
@@ -164,15 +166,12 @@ struct SessionResponse {
     data: Identity,
 }
 
-async fn me(State(db): State<Db>, h: HeaderMap) -> Result<Json<SessionResponse>, Failure> {
-    // Leave transport headroom within the server SDK's default three seconds.
-    let token = cookie(&h)?;
-    let (id, email, mfa) = tokio::time::timeout(Duration::from_millis(2500), actor(&db, &token))
-        .await
-        .map_err(|_| Failure::Unavailable)??;
-    Ok(Json(SessionResponse {
-        data: Identity { id, email, mfa },
-    }))
+async fn me(
+    State(reads): State<SessionReads>,
+    h: HeaderMap,
+) -> Result<Json<SessionResponse>, Failure> {
+    let data = reads.lookup(cookie(&h)?).await?;
+    Ok(Json(SessionResponse { data }))
 }
 #[derive(Deserialize)]
 struct Input {

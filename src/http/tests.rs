@@ -74,7 +74,7 @@ async fn credential_and_database_failures_are_unavailable() {
     assert_eq!(counts(&db, id).await, (0, 0));
     let h = session(&mut db.acquire().await.unwrap(), id).await;
     db.close().await;
-    let response = me(State(db), h).await.into_response();
+    let response = me(State(SessionReads::new(db)), h).await.into_response();
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert!(!response.headers().contains_key(header::SET_COOKIE));
     let bytes = axum::body::to_bytes(response.into_body(), 1024)
@@ -173,17 +173,74 @@ async fn login_preflight_charges_the_shared_bucket_even_on_rejection() -> anyhow
 
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL"]
+async fn grouped_reads_keep_identities_separate_and_recheck_every_batch() -> anyhow::Result<()> {
+    let db = database(2).await;
+    let a = user(&db).await;
+    let b = user(&db).await;
+    let mut c = db.acquire().await?;
+    let first = identity::digest(&identity::session(&mut c, a, true, 7200).await?);
+    let second = identity::digest(&identity::session(&mut c, b, false, 7200).await?);
+    let unverified = user(&db).await;
+    let pending = identity::digest(&identity::session(&mut c, unverified, true, 7200).await?);
+    sqlx::query("update auth.users set verified_at=null where id=$1")
+        .bind(unverified)
+        .execute(&mut *c)
+        .await?;
+    let expired = identity::digest(&identity::session(&mut c, a, true, -1).await?);
+    drop(c);
+    // On the current-thread runtime one request runs directly and the others
+    // are queued together before the worker runs.
+    let reads = SessionReads::new(db.clone());
+    let (b1, missing, a1, old, b2, unverified) = tokio::join!(
+        reads.lookup(second.clone()),
+        reads.lookup(identity::digest(&identity::token())),
+        reads.lookup(first.clone()),
+        reads.lookup(expired),
+        reads.lookup(second.clone()),
+        reads.lookup(pending)
+    );
+    assert!(matches!(missing, Err(Failure::SignInRequired)));
+    assert!(matches!(old, Err(Failure::SignInRequired)));
+    assert!(matches!(unverified, Err(Failure::SignInRequired)));
+    assert!(matches!(a1, Ok(data) if data.id == a && data.mfa));
+    for result in [b1, b2] {
+        assert!(matches!(result, Ok(data) if data.id == b && !data.mfa));
+    }
+    sqlx::query("delete from auth.sessions where user_id=$1")
+        .bind(a)
+        .execute(&db)
+        .await?;
+    sqlx::query("update auth.users set disabled_at=now() where id=$1")
+        .bind(b)
+        .execute(&db)
+        .await?;
+    let (revoked, disabled, duplicate, duplicate_b) = tokio::join!(
+        reads.lookup(first.clone()),
+        reads.lookup(second.clone()),
+        reads.lookup(first),
+        reads.lookup(second)
+    );
+    assert!(matches!(revoked, Err(Failure::SignInRequired)));
+    assert!(matches!(disabled, Err(Failure::SignInRequired)));
+    assert!(matches!(duplicate, Err(Failure::SignInRequired)));
+    assert!(matches!(duplicate_b, Err(Failure::SignInRequired)));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
 async fn session_read_stays_fresh_and_fails_closed_under_pool_pressure() -> anyhow::Result<()> {
     let db = database(1).await;
+    let reads = SessionReads::new(db.clone());
     let id = user(&db).await;
     let mut c = db.acquire().await?;
     let h = session(&mut c, id).await;
     assert!(matches!(
-        timeout(Duration::from_secs(3), me(State(db.clone()), h.clone())).await?,
+        timeout(Duration::from_secs(3), me(State(reads.clone()), h.clone())).await?,
         Err(Failure::Unavailable)
     ));
     drop(c);
-    let body = me(State(db.clone()), h.clone()).await.unwrap().0.data;
+    let body = me(State(reads.clone()), h.clone()).await.unwrap().0.data;
     assert_eq!(body.id, id);
     assert!(body.mfa);
     sqlx::query("delete from auth.sessions where user_id=$1")
@@ -191,7 +248,7 @@ async fn session_read_stays_fresh_and_fails_closed_under_pool_pressure() -> anyh
         .execute(&db)
         .await?;
     assert!(matches!(
-        me(State(db), h).await,
+        me(State(reads), h).await,
         Err(Failure::SignInRequired)
     ));
     Ok(())

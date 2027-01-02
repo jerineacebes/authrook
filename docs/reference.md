@@ -117,7 +117,11 @@ For DATABASE_URL, AUTHROOK_KEY, AUTHROOK_MAIL_KEY, SMTP_USERNAME and SMTP_PASSWO
 
 Set these optional limits on the Core process before startup. Budget connections across all replicas, including overlapping deployments, workers, Studio and maintenance. Allow up to 64 MiB of password working memory per active slot for supported legacy hashes, plus process overhead. Measure CPU and memory under load before increasing concurrency. Changing these limits does not change password hashing parameters or sign-in rate limits.
 
-Core allows one second to acquire a database connection. The session lookup for `GET /api/auth/me` has a 2.5-second overall deadline including the pool wait, inside the default three-second server SDK timeout. Treat HTTP 503 as temporary unavailability. Deny protected access until a fresh lookup succeeds. Do not reuse a cached identity or automatically repeat writes.
+Core allows one second to acquire a database connection. The session lookup for `GET /api/auth/me` has a 2.5-second overall deadline including queue and pool waits, inside the default three-second server SDK timeout. Treat HTTP 503 as temporary unavailability. Deny protected access until a fresh lookup succeeds. Do not reuse a cached identity or automatically repeat writes.
+
+Each Core replica runs one `/me` lookup directly at a time. A separate reader groups overlapping requests into PostgreSQL statements of up to 32 lookups without waiting to fill a group. It borrows a pool connection for up to eight consecutive statements, releasing it when the queue empties. A slow query can delay other queued reads. When all 128 waiting slots are full, additional queued requests receive HTTP 503.
+
+Every lookup uses a fresh statement snapshot. A request received after revocation commits cannot join an earlier query or reuse its result. Writes continue to authorize inside their own transactions.
 
 The library in [src/lib.rs](../src/lib.rs) handles Argon2id credentials, hashed session and link tokens, PostgreSQL transactions and [encrypted TOTP factors](../src/factor.rs). The [HTTP adapter](../src/http.rs) sets cookie and MFA policy. The [schema](../migrations/0001_auth.sql) contains no application roles. See [operating limits](../SECURITY.md) before deploying.
 
