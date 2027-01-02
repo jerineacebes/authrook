@@ -140,6 +140,65 @@ async fn counts(db: &Db, id: Uuid) -> (i64, i64) {
 
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL"]
+async fn login_preflight_charges_the_shared_bucket_even_on_rejection() -> anyhow::Result<()> {
+    use identity::LoginAttempt;
+    let db = database(2).await;
+    let email = format!("{}@example.test", identity::token());
+    let max = identity::policy(&db).await?.login_limit;
+    assert!(matches!(
+        identity::attempt_login(&db, &email, identity::token()).await?,
+        LoginAttempt::Invalid
+    ));
+    for _ in 1..max - 1 {
+        assert_eq!(
+            identity::retry_after(&db, "login", &email, max).await?,
+            None
+        );
+    }
+    // Only one of two concurrent attempts may take the last place in this window.
+    let attempt = || identity::attempt_login(&db, &email, "x".repeat(513));
+    let (a, b) = tokio::try_join!(attempt(), attempt())?;
+    assert!(matches!(
+        (a, b),
+        (LoginAttempt::Limited(1..), LoginAttempt::Invalid)
+            | (LoginAttempt::Invalid, LoginAttempt::Limited(1..))
+    ));
+    assert!(
+        identity::retry_after(&db, "login", &email, max)
+            .await?
+            .is_some()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn session_read_stays_fresh_and_fails_closed_under_pool_pressure() -> anyhow::Result<()> {
+    let db = database(1).await;
+    let id = user(&db).await;
+    let mut c = db.acquire().await?;
+    let h = session(&mut c, id).await;
+    assert!(matches!(
+        timeout(Duration::from_secs(3), me(State(db.clone()), h.clone())).await?,
+        Err(Failure::Unavailable)
+    ));
+    drop(c);
+    let body = me(State(db.clone()), h.clone()).await.unwrap().0.data;
+    assert_eq!(body.id, id);
+    assert!(body.mfa);
+    sqlx::query("delete from auth.sessions where user_id=$1")
+        .bind(id)
+        .execute(&db)
+        .await?;
+    assert!(matches!(
+        me(State(db), h).await,
+        Err(Failure::SignInRequired)
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
 async fn logout_all_uses_one_connection() {
     let db = database(1).await;
     let id = user(&db).await;

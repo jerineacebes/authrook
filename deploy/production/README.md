@@ -79,6 +79,8 @@ Run these commands from the repository root. Export the following non-secret set
 | `HTTPS_BIND` | Defaults to port 443. Set an explicit bind address and port when required. |
 | `SMTP_HOST`, `SMTP_FROM` | SMTP server and verified sender |
 | `PEER_POST_LIMIT` | Positive aggregate POST ceiling per proxy IP over ten minutes. Size for all clients combined, including both login steps. |
+| `AUTHROOK_DB_MAX_CONNECTIONS` | Optional Core pool maximum per replica, 1–256, default 12. Reserve connections for rolling updates, workers, Studio and maintenance. Core returns 503 if acquisition takes longer than one second. |
+| `AUTHROOK_PASSWORD_CONCURRENCY` | Optional per-replica password jobs, 1–64, default 4. Each job can require up to 64 MiB for supported hashes. Keep headroom within the 512 MiB container limit and measure before increasing either setting. Excess jobs receive 503. |
 
 ~~~sh
 docker compose -p myapp-auth -f deploy/production/compose.yaml config --quiet

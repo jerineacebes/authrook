@@ -152,9 +152,27 @@ async fn public_policy(State(db): State<Db>) -> ApiResult {
         "passwordMinChars":policy.password_min_chars,"passwordMaxBytes":512}}),
     ))
 }
-async fn me(State(db): State<Db>, h: HeaderMap) -> ApiResult {
-    let (id, email, mfa) = actor(&db, &cookie(&h)?).await?;
-    Ok(Json(json!({"data":{"id":id,"email":email,"mfa":mfa}})))
+#[derive(serde::Serialize)]
+struct Identity {
+    id: Uuid,
+    email: String,
+    mfa: bool,
+}
+
+#[derive(serde::Serialize)]
+struct SessionResponse {
+    data: Identity,
+}
+
+async fn me(State(db): State<Db>, h: HeaderMap) -> Result<Json<SessionResponse>, Failure> {
+    // Leave transport headroom within the server SDK's default three seconds.
+    let token = cookie(&h)?;
+    let (id, email, mfa) = tokio::time::timeout(Duration::from_millis(2500), actor(&db, &token))
+        .await
+        .map_err(|_| Failure::Unavailable)??;
+    Ok(Json(SessionResponse {
+        data: Identity { id, email, mfa },
+    }))
 }
 #[derive(Deserialize)]
 struct Input {
@@ -254,18 +272,19 @@ async fn login(
 ) -> Result<Response, Failure> {
     let email = address(&b.email)?;
     origin(&h)?;
-    let max = identity::policy(&db).await?.login_limit;
-    if let Some(seconds) = identity::retry_after(&db, "login", &email, max).await? {
-        identity::event(&mut *db.acquire().await?, None, "login_limited").await?;
-        return Err(Failure::RateLimited(seconds));
-    }
-    let proof = identity::verify_password(&db, email.clone(), b.password).await?;
-    let mut tx = db.begin().await?;
-    let Some(proof) = proof else {
-        identity::event(&mut tx, None, "login_failed").await?;
-        tx.commit().await?;
-        return Err(Failure::InvalidCredentials);
+    use identity::LoginAttempt;
+    let proof = match identity::attempt_login(&db, &email, b.password).await? {
+        LoginAttempt::Limited(seconds) => {
+            identity::event(&mut *db.acquire().await?, None, "login_limited").await?;
+            return Err(Failure::RateLimited(seconds));
+        }
+        LoginAttempt::Invalid => {
+            identity::event(&mut *db.acquire().await?, None, "login_failed").await?;
+            return Err(Failure::InvalidCredentials);
+        }
+        LoginAttempt::Verified(proof) => proof,
     };
+    let mut tx = db.begin().await?;
     let policy = identity::policy(&mut *tx).await?;
     let id = identity::authenticate(&mut tx, &proof)
         .await?
@@ -365,17 +384,11 @@ async fn verify_enrollment(
     .fetch_optional(&db)
     .await?
     .ok_or(Failure::InvalidLink)?;
-    limit(
-        &db,
-        &h,
-        "login",
-        &email,
-        identity::policy(&db).await?.login_limit,
-    )
-    .await?;
-    let proof = identity::verify_password(&db, email, b.password)
-        .await?
-        .ok_or(Failure::InvalidCredentials)?;
+    let proof = match identity::attempt_login(&db, &email, b.password).await? {
+        identity::LoginAttempt::Limited(seconds) => return Err(Failure::RateLimited(seconds)),
+        identity::LoginAttempt::Invalid => return Err(Failure::InvalidCredentials),
+        identity::LoginAttempt::Verified(proof) => proof,
+    };
     let mut tx = db.begin().await?;
     if identity::policy(&mut *tx).await?.mfa_mode == "disabled" {
         return Err(Failure::InvalidLink);

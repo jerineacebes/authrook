@@ -3,23 +3,34 @@ use super::*;
 use axum::extract::MatchedPath;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RequestLog<'a> {
+    event: &'static str,
+    request_id: &'a str,
+    route: &'a str,
+    status_class: u16,
+    latency_ms: u128,
+}
+
 pub async fn request(req: Request, next: Next) -> Response {
-    let route = req
-        .extensions()
-        .get::<MatchedPath>()
-        .map(|m| m.as_str().to_owned())
-        .unwrap_or_else(|| "unmatched".to_owned());
+    let route = req.extensions().get::<MatchedPath>().cloned();
     let start = Instant::now();
     let id = Uuid::from_bytes(authrook::random());
     let mut response = next.run(req).await;
+    let mut buffer = Uuid::encode_buffer();
+    let request_id = id.hyphenated().encode_lower(&mut buffer);
     response
         .headers_mut()
-        .insert("x-request-id", id.to_string().parse().expect("uuid header"));
-    eprintln!(
-        "{}",
-        json!({"event":"http","requestId":id,"route":route,
-        "statusClass":response.status().as_u16()/100,"latencyMs":start.elapsed().as_millis()})
-    );
+        .insert("x-request-id", request_id.parse().expect("uuid header"));
+    let log = RequestLog {
+        event: "http",
+        request_id,
+        route: route.as_ref().map_or("unmatched", MatchedPath::as_str),
+        status_class: response.status().as_u16() / 100,
+        latency_ms: start.elapsed().as_millis(),
+    };
+    eprintln!("{}", serde_json::to_string(&log).expect("HTTP log fields"));
     response
 }
 

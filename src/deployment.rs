@@ -42,6 +42,24 @@ pub fn secret(name: &str) -> Result<String> {
     Ok(value)
 }
 
+pub fn core_budget(name: &str, default: u32, max: u32) -> Result<u32> {
+    parse_budget(name, setting(name)?.as_deref(), default, max)
+}
+
+fn parse_budget(name: &str, raw: Option<&str>, default: u32, max: u32) -> Result<u32> {
+    let value = match raw {
+        Some(raw) => raw
+            .parse::<u32>()
+            .with_context(|| format!("Invalid {name}"))?,
+        None => default,
+    };
+    ensure!(
+        (1..=max).contains(&value),
+        "{name} must be between 1 and {max}"
+    );
+    Ok(value)
+}
+
 pub fn peer_limit(production: bool) -> Result<i32> {
     let limit = match env::var("PEER_POST_LIMIT") {
         Err(env::VarError::NotPresent) => 150,
@@ -253,6 +271,17 @@ pub(super) async fn check_role(db: &PgPool, cmd: &super::Command) -> Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn core_budgets_reject_unbounded_or_malformed_settings() {
+        let parse = |value| parse_budget("pool", value, 12, 256);
+        assert_eq!(parse(None).unwrap(), 12);
+        assert_eq!(parse(Some("1")).unwrap(), 1);
+        assert_eq!(parse(Some("256")).unwrap(), 256);
+        for bad in ["0", "-1", "", "257", "1.5", "unlimited"] {
+            assert!(parse(Some(bad)).is_err());
+        }
+    }
 
     #[test]
     fn production_rejects_ambiguous_or_weak_database_urls() {

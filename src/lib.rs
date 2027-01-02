@@ -6,6 +6,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool};
+use std::sync::{LazyLock, OnceLock};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 mod factor;
@@ -33,9 +34,22 @@ pub fn valid_password(s: &str) -> bool {
 
 // Argon2id v19, 19 MiB, two passes, one lane. Bound CPU and RAM even
 // when a caller disconnects while a blocking job is still running.
-static SLOTS: Semaphore = Semaphore::const_new(4);
+static SLOTS: OnceLock<Semaphore> = OnceLock::new();
+
+/// Set the process budget once, before serving requests. Library callers keep
+/// the original four-slot limit unless they explicitly choose a budget.
+pub fn configure_password_slots(count: usize) -> Result<()> {
+    ensure!((1..=64).contains(&count), "Expected 1 to 64 password slots");
+    SLOTS
+        .set(Semaphore::new(count))
+        .map_err(|_| anyhow!("Password budget already initialized"))
+}
+
+fn slots() -> &'static Semaphore {
+    SLOTS.get_or_init(|| Semaphore::new(4))
+}
 pub fn password_slots() -> usize {
-    SLOTS.available_permits()
+    slots().available_permits()
 }
 
 struct PasswordWork {
@@ -45,7 +59,7 @@ struct PasswordWork {
 
 async fn password(password: String, stored: Option<String>) -> Result<Option<PasswordWork>> {
     ensure!(password.len() <= 512);
-    let permit = SLOTS
+    let permit = slots()
         .try_acquire()
         .map_err(|_| anyhow!("password capacity"))?;
     tokio::task::spawn_blocking(move || {
@@ -146,6 +160,13 @@ pub async fn verify_password(
     .bind(&email)
     .fetch_optional(db)
     .await?;
+    check_stored(value, stored).await
+}
+
+async fn check_stored(
+    value: String,
+    stored: Option<(Uuid, i64, String)>,
+) -> Result<Option<VerifiedPassword>> {
     // Unknown accounts still pay the full Argon2 cost.
     let Some((id, epoch, hash)) = stored else {
         password(value, None).await?;
@@ -156,18 +177,60 @@ pub async fn verify_password(
         .map(|checked| VerifiedPassword { id, epoch, checked }))
 }
 
-/// Return the remaining window in seconds only when the policy denies the request.
-pub async fn retry_after(db: &PgPool, scope: &str, key: &str, max: i32) -> Result<Option<i32>> {
-    let (count, seconds): (i32, i32) = sqlx::query_as(
-        "insert into auth.limits as l values($1,1,now()+interval '10 minutes')
+const ATTEMPT: &str = "insert into auth.limits as l values($1,1,now()+interval '10 minutes')
  on conflict(bucket) do update set attempts=case when l.expires<=now() then 1 else l.attempts+1 end,
  expires=case when l.expires<=now() then excluded.expires else l.expires end
- returning attempts, greatest(1,ceil(extract(epoch from expires-now()))::int)",
-    )
-    .bind(format!("{scope}:{}", digest(key)))
-    .fetch_one(db)
-    .await?;
+ returning attempts, greatest(1,ceil(extract(epoch from expires-now()))::int) as seconds";
+
+/// Return the remaining window in seconds only when the policy denies the request.
+pub async fn retry_after(db: &PgPool, scope: &str, key: &str, max: i32) -> Result<Option<i32>> {
+    let (count, seconds): (i32, i32) = sqlx::query_as(ATTEMPT)
+        .bind(format!("{scope}:{}", digest(key)))
+        .fetch_one(db)
+        .await?;
     Ok((count > max).then_some(seconds))
+}
+
+pub enum LoginAttempt {
+    Limited(i32),
+    Invalid,
+    Verified(VerifiedPassword),
+}
+
+/// Charge the same email bucket for login and initial enrollment. The statement
+/// commits before hashing. Issuance must still recheck policy and the proof under lock.
+pub async fn attempt_login(db: &PgPool, email: &str, value: String) -> Result<LoginAttempt> {
+    static PREFLIGHT: LazyLock<String> = LazyLock::new(|| {
+        format!(
+            "with attempt as ({ATTEMPT})
+         select case when a.attempts > cfg.login_limit then a.seconds end,
+                u.id, u.auth_epoch, p.phc
+         from attempt a cross join auth.read_policy() cfg
+         left join auth.users u on a.attempts <= cfg.login_limit
+              and u.email=$2 and u.disabled_at is null
+         left join auth.passwords p on p.user_id=u.id"
+        )
+    });
+    let (retry, id, epoch, phc): (Option<i32>, Option<Uuid>, Option<i64>, Option<String>) =
+        sqlx::query_as(&PREFLIGHT)
+            .bind(format!("login:{}", digest(email)))
+            .bind(email)
+            .fetch_one(db)
+            .await?;
+    if let Some(seconds) = retry {
+        return Ok(LoginAttempt::Limited(seconds));
+    }
+    if value.len() > 512 {
+        return Ok(LoginAttempt::Invalid);
+    }
+    let stored = match (id, epoch, phc) {
+        (Some(id), Some(epoch), Some(hash)) => Some((id, epoch, hash)),
+        _ => None,
+    };
+    Ok(match check_stored(value, stored).await? {
+        Some(proof) => LoginAttempt::Verified(proof),
+        None => LoginAttempt::Invalid,
+    })
 }
 pub async fn event(c: &mut PgConnection, id: Option<Uuid>, name: &str) -> Result<()> {
     sqlx::query("select auth.record_event($1,$2)")
