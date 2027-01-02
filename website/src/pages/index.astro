@@ -1,0 +1,67 @@
+---
+import Site from '../layouts/Site.astro';
+import Hero from '../sections/Hero.astro';
+import InsideRook from '../sections/InsideRook.astro';
+import Architecture from '../sections/Architecture.astro';
+import DeveloperExperience from '../sections/DeveloperExperience.astro';
+import StudioShowcase from '../sections/StudioShowcase.astro';
+import SelfHosting from '../sections/SelfHosting.astro';
+import QuickStart from '../sections/QuickStart.astro';
+import Footer from '../sections/Footer.astro';
+import Scene from '../components/Scene.astro';
+const repo = 'https://github.com/jerineacebes/authrook';
+---
+
+<Site title="AuthRook — Self-hosted authentication for your app">
+  <a class="skip" href="#main">
+    Skip to content
+  </a>
+  <header>
+    <nav class="rail flex items-center justify-between" aria-label="Main">
+      <a href="/" class="brand">
+        <img src="/authrook-black.svg" width="134" height="30" alt="AuthRook" />
+      </a>
+      <div class="navlinks flex items-center gap-8">
+        <a href="#features">Features</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#studio">Studio</a>
+        <a href={repo + '#documentation'}>Docs ↗</a>
+      </div>
+      <div class="flex items-center gap-4">
+        <button type="button" hidden id="motion" aria-label="Motion" aria-pressed="false">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 18 18"
+            fill="none"
+            stroke="currentColor"
+            aria-hidden="true"
+          >
+            <path d="M2 7v4m3-7v10M9 1v16m4-13v10m3-7v4" />
+          </svg>
+          <span>Motion</span>
+        </button>
+        <a class="navStart" href="#start">
+          Get Started <span>↗</span>
+        </a>
+      </div>
+    </nav>
+  </header>
+  <main id="main">
+    <div id="journey">
+      <Scene />
+      <Hero repo={repo} />
+      <InsideRook />
+    </div>
+    <Architecture />
+    <DeveloperExperience repo={repo} />
+    <StudioShowcase />
+    <SelfHosting repo={repo} />
+    <QuickStart repo={repo} />
+  </main>
+  <Footer repo={repo} />
+  <script>
+    import { init } from '../scripts/site';
+    init(document);
+  </script>
+</Site>

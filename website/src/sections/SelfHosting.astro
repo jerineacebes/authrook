@@ -1,0 +1,28 @@
+---
+const { repo } = Astro.props;
+---
+
+<section class="blockSection rail split" id="hosting">
+  <div>
+    <p class="eyebrow">06 / Self-hosting</p>
+    <h2>On your terms.</h2>
+    <p>
+      Try the full stack locally with Docker Compose. Core stores identities in PostgreSQL. A worker
+      delivers demo mail to Mailpit, so you can inspect verification messages on your machine.
+    </p>
+    <a class="more" href={repo + '/blob/main/deploy/production/README.md'}>
+      Production deployment guide ↗
+    </a>
+  </div>
+  <div class="stack">
+    <div>
+      <small>Local demo</small>AuthRook Core
+    </div>
+    <div>
+      <small>Database</small>PostgreSQL
+    </div>
+    <div>
+      <small>Delivery</small>Mail worker → Mailpit
+    </div>
+  </div>
+</section>

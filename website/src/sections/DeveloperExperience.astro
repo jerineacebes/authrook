@@ -1,0 +1,35 @@
+---
+import client from '../scripts/browser-example.ts?raw';
+import server from '../scripts/server-example.ts?raw';
+const { repo } = Astro.props;
+---
+
+<section class="blockSection rail split" id="sdk">
+  <div>
+    <p class="eyebrow">04 / TypeScript SDKs</p>
+    <h2>Keep your UI.</h2>
+    <p>
+      Check registration policy from a form or read a verified identity on your backend. Your
+      application decides what each user can do.
+    </p>
+    <a class="more" href={repo + '#connect-your-application'}>
+      Integration guide ↗
+    </a>
+  </div>
+  <div class="terminal">
+    <div class="switches" hidden>
+      <button data-code="browser" aria-pressed="true">
+        Browser
+      </button>
+      <button data-code="server" aria-pressed="false">
+        Server
+      </button>
+      <button class="copy ml-auto" data-target="sample">
+        Copy
+      </button>
+    </div>
+    <pre id="browser" aria-label="Browser example" tabindex="0"><code>{client.trim()}</code></pre>
+    <pre id="server" aria-label="Server example" tabindex="0"><code>{server.trim()}</code></pre>
+    <div role="status"></div>
+  </div>
+</section>

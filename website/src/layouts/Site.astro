@@ -1,0 +1,30 @@
+---
+import '../styles/site.css';
+import headers from '../../response-headers.txt?raw';
+const { title } = Astro.props;
+const policy = headers.split(/\r?\n/)[0].split(': ')[1].replace("frame-ancestors 'none'; ", '');
+const description =
+  'Keep your sign-in screens. Host email verification, MFA and sessions on your own infrastructure with Rust and PostgreSQL.';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    {import.meta.env.PROD && <meta http-equiv="Content-Security-Policy" content={policy} />}
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content="https://authrook.com/orbital.webp" />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin />
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

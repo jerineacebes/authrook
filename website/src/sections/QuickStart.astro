@@ -1,0 +1,37 @@
+---
+const { repo } = Astro.props;
+---
+
+<section class="blockSection rail split" id="start">
+  <div>
+    <p class="eyebrow">07 / Quick Start</p>
+    <h2>Try AuthRook locally.</h2>
+    <p>
+      For evaluation only. AuthRook hasn’t been independently audited. Use synthetic accounts and a
+      disposable database.
+    </p>
+    <a class="more" href={repo + '/blob/main/SECURITY.md'}>
+      Security policy ↗
+    </a>
+  </div>
+  <ol class="steps">
+    <li>
+      Use Node.js 22.13+ on the 22.x line or Node.js 24 with Docker Compose v2 running Linux amd64
+      containers.
+    </li>
+    <li>
+      In a fresh directory, run
+      <div class="command">
+        <code id="command">npx authrook init</code>
+        <button class="copy" hidden data-target="command">
+          Copy
+        </button>
+      </div>
+      <div role="status"></div>
+    </li>
+    <li>
+      Choose <strong>Quick start</strong> for the demo and private Studio. Run the start command
+      printed by the wizard and open the demo in a dedicated browser profile.
+    </li>
+  </ol>
+</section>

@@ -2,15 +2,17 @@
   "name": "authrook-workspace",
   "private": true,
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "website"
   ],
   "scripts": {
+    "build": "node website/build.mjs --vps",
     "dev": "node scripts/dev.mjs",
     "studio:bootstrap": "node packages/cli/bin.js studio bootstrap",
     "samples": "node packages/cli/bin.js samples",
     "stop": "node packages/cli/bin.js stop",
     "studio:build": "tsc -p src/admin/dashboard && vite build --config vite.config.mjs",
-    "test": "tsx --tsconfig src/admin/dashboard/tsconfig.json --test tests/ci.test.mjs tests/packages.test.mjs tests/studio.test.mjs tests/qualification.test.mjs tests/release.test.mjs tests/local.test.mjs tests/identity.test.mjs tests/terminal.test.mjs",
+    "test": "tsx --tsconfig src/admin/dashboard/tsconfig.json --test tests/ci.test.mjs tests/packages.test.mjs tests/studio.test.mjs tests/qualification.test.mjs tests/release.test.mjs tests/local.test.mjs tests/identity.test.mjs tests/terminal.test.mjs website/site.test.mjs",
     "packaging": "node scripts/pack.mjs",
     "qualify": "node tests/qualification/run.mjs",
     "security": "node scripts/security.mjs",
@@ -26,5 +28,10 @@
     "tsx": "^4.23.18",
     "typescript": "^6.0.3",
     "vite": "^8.4.6"
+  },
+  "overrides": {
+    "astro": {
+      "unifont": "0.7.4"
+    }
   }
 }

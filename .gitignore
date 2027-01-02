@@ -13,3 +13,8 @@
 /evidence/
 **/.authrook/
 /.studio-build/
+
+/website/.astro/
+/website/node_modules/
+/website/art/*.blend*
+/website/dist/

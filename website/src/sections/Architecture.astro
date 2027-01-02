@@ -1,0 +1,23 @@
+<section class="blockSection rail" id="architecture">
+  <p class="eyebrow">03 / Architecture</p>
+  <h2>Follow a request.</h2>
+  <div class="flow" aria-hidden="true">
+    <div>
+      Your app<small>/api/auth/*</small>
+    </div>
+    <i></i>
+    <div>
+      <img src="/favicon.svg" width="26" height="26" alt="" />
+      AuthRook Core<small>Rust</small>
+    </div>
+    <i></i>
+    <div>
+      PostgreSQL<small>Identity data</small>
+    </div>
+  </div>
+  <p>
+    Proxy <code>/api/auth/*</code> from your app’s origin to Core. Your backend checks{' '}
+    <code>/api/auth/me</code> and uses the verified user ID to enforce permissions. Studio stays on
+    a separate, private origin.
+  </p>
+</section>

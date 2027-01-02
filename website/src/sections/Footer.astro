@@ -1,0 +1,19 @@
+---
+const { repo } = Astro.props;
+---
+
+<footer>
+  <div class="rail">
+    <p class="eyebrow">08 / Resources</p>
+    <div class="flex flex-wrap gap-6 items-center">
+      <a class="brand mr-auto" href="/">
+        <img src="/authrook-black.svg" width="134" height="30" alt="AuthRook" />
+      </a>
+      <a href={repo}>GitHub ↗</a>
+      <a href={repo + '#documentation'}>Docs</a>
+      <a href={repo + '/releases'}>Releases</a>
+      <a href={repo + '/blob/main/ROADMAP.md'}>Roadmap</a>
+      <a href={repo + '#license'}>License</a>
+    </div>
+  </div>
+</footer>
