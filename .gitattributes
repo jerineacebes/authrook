@@ -1,0 +1,4 @@
+site/** -text
+*.mjs text eol=lf
+*.json text eol=lf
+site/_astro/*.js binary

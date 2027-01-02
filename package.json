@@ -1,0 +1,11 @@
+{
+  "name": "authrook-static",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test site.test.mjs",
+    "build": "node build.mjs"
+  },
+  "dependencies": {"parse5": "8.1.1"}
+}
