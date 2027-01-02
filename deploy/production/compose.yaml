@@ -65,6 +65,8 @@ services:
       AUTHROOK_KEY_FILE: /run/secrets/mfa_key
       <<: *pages
       PEER_POST_LIMIT: ${PEER_POST_LIMIT:?Size the aggregate proxy limit}
+      AUTHROOK_DB_MAX_CONNECTIONS: ${AUTHROOK_DB_MAX_CONNECTIONS-12}
+      AUTHROOK_PASSWORD_CONCURRENCY: ${AUTHROOK_PASSWORD_CONCURRENCY-4}
       AUTHROOK_MAIL_KEY_FILE: /run/secrets/mail_key
     secrets: [runtime_url, db_ca, mfa_key, mail_key]
 

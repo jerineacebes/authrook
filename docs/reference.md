@@ -99,6 +99,8 @@ Build with `docker build -t authrook:local .`. Run `migrate` once per database b
 | DATABASE_URL | PostgreSQL connection URL. Production enforces verified TLS with hostname verification. |
 | DATABASE_CA_FILE | PostgreSQL CA certificate path for private issuers. The production profile mounts this file. |
 | PEER_POST_LIMIT | Positive POST limit per socket peer per ten minutes. Defaults to 150. Raise only behind a private, rate-limiting gateway in production. |
+| AUTHROOK_DB_MAX_CONNECTIONS | Core database pool per replica, 1–256, default 12. Other commands retain their own pools. |
+| AUTHROOK_PASSWORD_CONCURRENCY | Concurrent password jobs per Core replica, 1–64, default 4. Exhaustion returns HTTP 503 without queueing more hashes. |
 | PUBLIC_ORIGIN | Exact HTTPS origin with no trailing slash. HTTP allowed only on localhost or 127.0.0.1. |
 | AUTHROOK_VERIFY_PATH, AUTHROOK_RESET_PATH | Required for production API and migration. See [application email pages](#application-email-pages). |
 | AUTHROOK_KEY | Existing unpadded base64url 32-byte MFA key (version 1), or a single-line JSON array of versioned keys. |
@@ -110,6 +112,16 @@ Build with `docker build -t authrook:local .`. Run `migrate` once per database b
 | SMTP_USERNAME, SMTP_PASSWORD | Required for starttls. |
 
 For DATABASE_URL, AUTHROOK_KEY, AUTHROOK_MAIL_KEY, SMTP_USERNAME and SMTP_PASSWORD, set either the variable or its `_FILE` companion. The production profile mounts separate secret files. Restart after changing credentials.
+
+### Core capacity
+
+Set these optional limits on the Core process before startup. Budget connections across all replicas, including overlapping deployments, workers, Studio and maintenance. Allow up to 64 MiB of password working memory per active slot for supported legacy hashes, plus process overhead. Measure CPU and memory under load before increasing concurrency. Changing these limits does not change password hashing parameters or sign-in rate limits.
+
+Core allows one second to acquire a database connection. The session lookup for `GET /api/auth/me` has a 2.5-second overall deadline including queue and pool waits, inside the default three-second server SDK timeout. Treat HTTP 503 as temporary unavailability. Deny protected access until a fresh lookup succeeds. Do not reuse a cached identity or automatically repeat writes.
+
+Each Core replica runs one `/me` lookup directly at a time. A separate reader groups overlapping requests into PostgreSQL statements of up to 32 lookups without waiting to fill a group. It borrows a pool connection for up to eight consecutive statements, releasing it when the queue empties. A slow query can delay other queued reads. When all 128 waiting slots are full, additional queued requests receive HTTP 503.
+
+Every lookup uses a fresh statement snapshot. A request received after revocation commits cannot join an earlier query or reuse its result. Writes continue to authorize inside their own transactions.
 
 The library in [src/lib.rs](../src/lib.rs) handles Argon2id credentials, hashed session and link tokens, PostgreSQL transactions and [encrypted TOTP factors](../src/factor.rs). The [HTTP adapter](../src/http.rs) sets cookie and MFA policy. The [schema](../migrations/0001_auth.sql) contains no application roles. See [operating limits](../SECURITY.md) before deploying.
 

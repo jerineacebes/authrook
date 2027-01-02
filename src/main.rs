@@ -232,15 +232,26 @@ async fn main() -> anyhow::Result<()> {
     // A recently returned Core connection just completed a query. Avoid a second
     // round trip on each checkout. Probe idle connections before reusing them.
     let pool = if matches!(cmd, Command::Serve) {
-        pool.test_before_acquire(false)
-            .before_acquire(|connection, metadata| {
-                Box::pin(async move {
-                    if metadata.idle_for >= Duration::from_secs(5) {
-                        sqlx::Connection::ping(connection).await?;
-                    }
-                    Ok(true)
-                })
+        authrook::configure_password_slots(deployment::core_budget(
+            "AUTHROOK_PASSWORD_CONCURRENCY",
+            4,
+            64,
+        )? as usize)?;
+        pool.max_connections(deployment::core_budget(
+            "AUTHROOK_DB_MAX_CONNECTIONS",
+            12,
+            256,
+        )?)
+        .acquire_timeout(Duration::from_secs(1))
+        .test_before_acquire(false)
+        .before_acquire(|connection, metadata| {
+            Box::pin(async move {
+                if metadata.idle_for >= Duration::from_secs(5) {
+                    sqlx::Connection::ping(connection).await?;
+                }
+                Ok(true)
             })
+        })
     } else {
         pool
     };
